@@ -1,0 +1,54 @@
+{
+  "name": "poidhly-server",
+  "version": "1.0.0",
+  "description": "Poidhly preview bot",
+  "license": "MIT",
+  "author": "kelvinpraises",
+  "main": "src/server.ts",
+  "scripts": {
+    "dev": "tsx src/server.ts --watch",
+    "build": "npx tsc",
+    "start": "node dist/server.js"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "dependencies": {
+    "@mastra/core": "^1.0.4",
+    "@mastra/libsql": "^1.0.0",
+    "@mastra/loggers": "^1.0.0",
+    "@mastra/mcp": "^1.0.0",
+    "@mastra/memory": "^1.0.0",
+    "@privy-io/server-auth": "^1.32.5",
+    "bcrypt": "^6.0.0",
+    "better-sqlite3": "^12.6.2",
+    "bullmq": "^5.67.1",
+    "capnweb": "^0.4.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "fuse.js": "^7.1.0",
+    "get-port-please": "^3.2.0",
+    "ioredis": "^5.9.2",
+    "jsonwebtoken": "^9.0.3",
+    "ky": "^1.14.3",
+    "kysely": "^0.28.10",
+    "node-cron": "^4.2.1",
+    "tsx": "^4.21.0",
+    "viem": "^2.45.0",
+    "workerd": "^1.20260124.0",
+    "yargs": "^18.0.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^24.10.9",
+    "@types/node-cron": "^3.0.11",
+    "@types/yargs": "^17.0.35",
+    "vite-tsconfig-paths": "^5.1.4",
+    "vitest": "^3.2.4"
+  }
+}
