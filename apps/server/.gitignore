@@ -3,6 +3,7 @@ dist
 *.sqlite
 .env*.local
 .env
+!.env.example
 output.txt
 .mastra
 *.db
