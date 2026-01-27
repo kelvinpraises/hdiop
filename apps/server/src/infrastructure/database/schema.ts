@@ -1,0 +1,175 @@
+import { ColumnType, Generated, JSONColumnType, Selectable } from "kysely";
+
+// Timestamp helpers
+export type Timestamp = ColumnType<Date, string | undefined, never>;
+export type UpdateableTimestamp = ColumnType<
+  Date,
+  string | undefined,
+  string | undefined
+>;
+
+// Users table - Farcaster-based authentication
+export interface UsersTable {
+  id: Generated<number>;
+  fid: number; // Farcaster ID (UNIQUE)
+  username: string;
+  created_at: Timestamp;
+  updated_at: UpdateableTimestamp;
+}
+
+// Policy structure for bounty portfolios
+export interface PortfolioPolicy {
+  creation_phase: {
+    prompt: string;
+    skills: string[]; // skill_registry_id references
+  };
+  evaluation_phase: {
+    prompt: string;
+    skills: string[]; // skill_registry_id references
+  };
+  decision_phase: {
+    prompt: string;
+    skills: string[]; // skill_registry_id references
+  };
+  budget_limits: {
+    max_bounty_budget: number;
+    daily_limit: number;
+    monthly_limit: number;
+  };
+}
+
+// Bounty portfolios - One per user, contains wallet and policy
+export interface BountyPortfoliosTable {
+  id: Generated<number>;
+  user_id: number; // FK to users (UNIQUE - 1:1 relationship)
+  wallet_address: string;
+  privy_wallet_id: string;
+  policy_json: JSONColumnType<PortfolioPolicy>;
+  wallet_balances: JSONColumnType<Record<string, string>>; // CAIP-19 asset ID -> amount
+  created_at: Timestamp;
+  updated_at: UpdateableTimestamp;
+}
+
+// Bounty action status state machine
+export type BountyActionStatus =
+  | "DRAFTING"
+  | "POSTED"
+  | "MONITORING"
+  | "EVALUATING"
+  | "WINNER_SELECTED"
+  | "PAID"
+  | "EXPIRED"
+  | "CANCELLED";
+
+// Bounty actions - Lifecycle of individual bounties
+export interface BountyActionsTable {
+  id: Generated<number>;
+  portfolio_id: number; // FK to bounty_portfolios
+  status: BountyActionStatus;
+  title: string;
+  description: string;
+  requirements: string;
+  reward: number;
+  reward_asset: string; // CAIP-19 format (e.g., "eip155:8453/erc20:0x833...")
+  deadline: Date;
+  poidh_url: string | null;
+  poidh_bounty_id: string | null;
+  is_public_queryable: boolean; // Gates @ mentions from non-owners
+  created_at: Timestamp;
+  updated_at: UpdateableTimestamp;
+  posted_at: Date | null;
+  completed_at: Date | null;
+}
+
+// Audit log types for transparent decision trail
+export type AuditLogType =
+  | "BOUNTY_CREATED"
+  | "SKILL_ATTACHED"
+  | "BOUNTY_POSTED"
+  | "SUBMISSION_RECEIVED"
+  | "AI_EVALUATION"
+  | "WINNER_SELECTED"
+  | "PAYMENT_SENT"
+  | "USER_FEEDBACK"
+  | "AI_THOUGHT"
+  | "BOUNTY_EXPIRED"
+  | "BOUNTY_CANCELLED";
+
+// Audit logs - Immutable decision trail
+export interface AuditLogsTable {
+  id: Generated<number>;
+  portfolio_id: number; // FK to bounty_portfolios
+  bounty_action_id: number | null; // FK to bounty_actions (nullable for portfolio-level logs)
+  type: AuditLogType;
+  content: JSONColumnType<Record<string, any>>; // Reasoning, scores, decisions, metadata
+  confidence_score: number | null;
+  is_internal: boolean; // Hide from public queries
+  created_at: Timestamp;
+}
+
+// AGX manifest structure
+export interface AgxManifest {
+  description: string;
+  storage_schema?: Record<string, any>;
+  api_endpoints?: Record<string, string>;
+  features?: string[];
+  permissions?: string[]; // e.g., ["storage::isolated"]
+}
+
+// Skill registry - Global catalog of discovered skills
+export interface SkillRegistryTable {
+  id: string; // Content hash (SHA256) - PRIMARY KEY
+  name: string;
+  version: string;
+  provider_id: string; // Slugified name-author
+  author: string;
+  logic_path: string; // Path to worker script
+  agx_manifest: JSONColumnType<AgxManifest>;
+  source_url: string;
+  discovered_at: Date;
+  last_validated_at: Date;
+  created_at: Timestamp;
+  updated_at: UpdateableTimestamp;
+}
+
+// Notification types
+export type NotificationType =
+  | "LOW_FUNDS"
+  | "BOUNTY_EXPIRED"
+  | "WINNER_SELECTED"
+  | "PAYMENT_FAILED"
+  | "SKILL_ERROR"
+  | "SYSTEM_ALERT";
+
+// Notification severity levels
+export type NotificationSeverity = "info" | "warning" | "error" | "critical";
+
+// Notifications - Info table for user actionable items
+export interface NotificationsTable {
+  id: Generated<number>;
+  portfolio_id: number; // FK to bounty_portfolios
+  type: NotificationType;
+  message: string;
+  severity: NotificationSeverity;
+  is_read: boolean;
+  metadata: JSONColumnType<Record<string, any>>; // Additional context
+  created_at: Timestamp;
+}
+
+// Database interface
+export interface DB {
+  users: UsersTable;
+  bounty_portfolios: BountyPortfoliosTable;
+  bounty_actions: BountyActionsTable;
+  audit_logs: AuditLogsTable;
+  skill_registry: SkillRegistryTable;
+  notifications: NotificationsTable;
+}
+
+// Selectable types for queries
+export type User = Selectable<UsersTable>;
+export type BountyPortfolio = Selectable<BountyPortfoliosTable>;
+export type BountyAction = Selectable<BountyActionsTable>;
+export type AuditLog = Selectable<AuditLogsTable>;
+export type SkillRegistry = Selectable<SkillRegistryTable>;
+export type Notification = Selectable<NotificationsTable>;
