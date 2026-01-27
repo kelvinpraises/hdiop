@@ -14,12 +14,16 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@libsql/client": "^0.17.0",
+    "@libsql/kysely-libsql": "^0.4.1",
     "@mastra/core": "^1.0.4",
     "@mastra/libsql": "^1.0.0",
     "@mastra/loggers": "^1.0.0",
     "@mastra/mcp": "^1.0.0",
     "@mastra/memory": "^1.0.0",
+    "@neynar/nodejs-sdk": "^3.125.0",
     "@privy-io/server-auth": "^1.32.5",
+    "@whatwg-node/server": "^0.10.18",
     "bcrypt": "^6.0.0",
     "better-sqlite3": "^12.6.2",
     "bullmq": "^5.67.1",
