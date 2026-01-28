@@ -2,6 +2,12 @@ import cors from "cors";
 import dotenv from "dotenv";
 import express from "express";
 
+import bountyCyclerCron from "@/infrastructure/cron/bounties/bounty-cycler";
+import eventRecoveryCron from "@/infrastructure/cron/system/event-recovery";
+import skillCleanupCron from "@/infrastructure/cron/system/skill-cleanup";
+import skillDiscoveryCron from "@/infrastructure/cron/system/skill-discovery";
+import "@/infrastructure/queue/mention/worker";
+import "@/infrastructure/queue/scheduled-events/worker";
 import { errorHandler } from "@/interfaces/api/middleware/errorHandler";
 import farcasterWebhookRoutes from "@/interfaces/api/routes/farcaster-webhook";
 
@@ -35,11 +41,9 @@ if (!process.env.BACKEND_PORT) {
 app.listen(BACKEND_PORT, async () => {
   console.log(`[poidhly-server]: running at http://localhost:${BACKEND_PORT}`);
 
-  // TODO: Start crons
-  // skillCleanup.start();
-  // skillDiscoveryCron.start();
-  // bountyCycler.start();
-  // bountyExpiry.start();
-  // walletBalanceSync.start();
-  // lowFundsMonitor.start();
+  // Start crons
+  eventRecoveryCron.start();
+  bountyCyclerCron.start();
+  skillCleanupCron.start();
+  skillDiscoveryCron.start();
 });

@@ -26,6 +26,7 @@ export async function up(db: Kysely<DB>): Promise<void> {
     .addColumn("privy_wallet_id", "text", (col) => col.notNull())
     .addColumn("policy_json", "text", (col) => col.notNull()) // JSON
     .addColumn("wallet_balances", "text", (col) => col.notNull()) // JSON
+    .addColumn("last_bounty_created_at", "text") // Throttle bounty creation (prevent spam)
     .addColumn("created_at", "text", (col) =>
       col.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),
     )
@@ -76,6 +77,7 @@ export async function up(db: Kysely<DB>): Promise<void> {
     .addColumn("poidh_url", "text")
     .addColumn("poidh_bounty_id", "text")
     .addColumn("is_public_queryable", "integer", (col) => col.notNull().defaultTo(0)) // boolean
+    .addColumn("last_checked_at", "text") // Track when bounty was last polled for submissions
     .addColumn("created_at", "text", (col) =>
       col.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),
     )

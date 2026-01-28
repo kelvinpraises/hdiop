@@ -46,6 +46,7 @@ export interface BountyPortfoliosTable {
   privy_wallet_id: string;
   policy_json: JSONColumnType<PortfolioPolicy>;
   wallet_balances: JSONColumnType<Record<string, string>>; // CAIP-19 asset ID -> amount
+  last_bounty_created_at: Date | null; // Throttle bounty creation (prevent spam)
   created_at: Timestamp;
   updated_at: UpdateableTimestamp;
 }
@@ -75,6 +76,7 @@ export interface BountyActionsTable {
   poidh_url: string | null;
   poidh_bounty_id: string | null;
   is_public_queryable: boolean; // Gates @ mentions from non-owners
+  last_checked_at: Date | null; // Track when bounty was last polled for submissions
   created_at: Timestamp;
   updated_at: UpdateableTimestamp;
   posted_at: Date | null;
