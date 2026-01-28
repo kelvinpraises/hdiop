@@ -10,6 +10,7 @@ import "@/infrastructure/queue/mention/worker";
 import "@/infrastructure/queue/scheduled-events/worker";
 import { errorHandler } from "@/interfaces/api/middleware/errorHandler";
 import farcasterWebhookRoutes from "@/interfaces/api/routes/farcaster-webhook";
+import rpcRouter from "@/interfaces/rpc";
 
 dotenv.config();
 
@@ -27,6 +28,7 @@ app.use(
 
 // Use routes
 app.use("/webhooks/farcaster", farcasterWebhookRoutes);
+app.use("/rpc", rpcRouter);
 
 app.use(errorHandler);
 

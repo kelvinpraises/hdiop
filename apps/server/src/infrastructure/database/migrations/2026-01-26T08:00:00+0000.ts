@@ -136,6 +136,25 @@ export async function up(db: Kysely<DB>): Promise<void> {
     )
     .execute();
 
+  // Skill isolated storage table - Per-portfolio, per-skill storage for RPC
+  await db.schema
+    .createTable("skill_isolated_storage")
+    .addColumn("portfolio_id", "integer", (col) => col.notNull())
+    .addColumn("provider_id", "text", (col) => col.notNull())
+    .addColumn("storage_json", "text", (col) => col.notNull())
+    .addColumn("updated_at", "text", (col) =>
+      col.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),
+    )
+    .addPrimaryKeyConstraint("skill_isolated_storage_pk", ["portfolio_id", "provider_id"])
+    .addForeignKeyConstraint(
+      "skill_isolated_storage_portfolio_fk",
+      ["portfolio_id"],
+      "bounty_portfolios",
+      ["id"],
+      (cb) => cb.onDelete("cascade"),
+    )
+    .execute();
+
   // Create indexes for common queries
   await db.schema
     .createIndex("bounty_actions_portfolio_status_idx")
@@ -158,6 +177,7 @@ export async function up(db: Kysely<DB>): Promise<void> {
 
 export async function down(db: Kysely<any>): Promise<void> {
   // Drop in reverse order to respect foreign keys
+  await db.schema.dropTable("skill_isolated_storage").ifExists().execute();
   await db.schema.dropTable("notifications").ifExists().execute();
   await db.schema.dropTable("audit_logs").ifExists().execute();
   await db.schema.dropTable("bounty_actions").ifExists().execute();

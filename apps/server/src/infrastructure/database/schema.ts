@@ -158,6 +158,14 @@ export interface NotificationsTable {
   created_at: Timestamp;
 }
 
+// Skill isolated storage - Per-portfolio, per-skill storage
+export interface SkillIsolatedStorageTable {
+  portfolio_id: number; // FK to bounty_portfolios (composite PK)
+  provider_id: string; // Skill provider ID (composite PK)
+  storage_json: JSONColumnType<any>; // Skill-specific data
+  updated_at: UpdateableTimestamp;
+}
+
 // Database interface
 export interface DB {
   users: UsersTable;
@@ -166,6 +174,7 @@ export interface DB {
   audit_logs: AuditLogsTable;
   skill_registry: SkillRegistryTable;
   notifications: NotificationsTable;
+  skill_isolated_storage: SkillIsolatedStorageTable;
 }
 
 // Selectable types for queries
