@@ -1,6 +1,5 @@
 import { RpcTarget } from "capnweb";
 
-import { db } from "@/infrastructure/database/turso-connection";
 import {
   AgxManifest,
   AuditLogType,
@@ -9,8 +8,9 @@ import {
   NotificationType,
   PortfolioPolicy,
 } from "@/infrastructure/database/schema";
-import { bountyActionService } from "@/services/bounty/bounty-action-service";
+import { db } from "@/infrastructure/database/turso-connection";
 import { neuralAgent } from "@/interfaces/neural";
+import { bountyActionService } from "@/services/bounty/bounty-action-service";
 
 /**
  * AuthenticatedSession RPC Target
@@ -20,7 +20,7 @@ import { neuralAgent } from "@/interfaces/neural";
 export class AuthenticatedSession extends RpcTarget {
   constructor(
     private userId: number,
-    private portfolioId: number
+    private portfolioId: number,
   ) {
     super();
   }
@@ -201,13 +201,9 @@ export class AuthenticatedSession extends RpcTarget {
       .where("portfolio_id", "=", this.portfolioId)
       .executeTakeFirstOrThrow();
 
-    await neuralAgent.interruptBountyAction({
-      bountyActionId: params.bountyActionId,
-      portfolioId: this.portfolioId,
-      instruction: params.instruction,
-    });
+    const interrupted = neuralAgent.interruptBountyAction(params.bountyActionId);
 
-    return { success: true };
+    return { success: interrupted };
   }
 
   // ===== Audit Methods =====
@@ -285,10 +281,7 @@ export class AuthenticatedSession extends RpcTarget {
 
   // ===== Notification Methods =====
 
-  async getNotifications(params?: {
-    unreadOnly?: boolean;
-    limit?: number;
-  }): Promise<
+  async getNotifications(params?: { unreadOnly?: boolean; limit?: number }): Promise<
     Array<{
       id: number;
       type: NotificationType;
@@ -326,7 +319,9 @@ export class AuthenticatedSession extends RpcTarget {
     }));
   }
 
-  async markNotificationRead(params: { notificationId: number }): Promise<{ success: boolean }> {
+  async markNotificationRead(params: {
+    notificationId: number;
+  }): Promise<{ success: boolean }> {
     // Verify notification ownership
     const notification = await db
       .selectFrom("notifications")
@@ -346,10 +341,7 @@ export class AuthenticatedSession extends RpcTarget {
 
   // ===== Skill Methods =====
 
-  async listAvailableSkills(params?: {
-    limit?: number;
-    offset?: number;
-  }): Promise<
+  async listAvailableSkills(params?: { limit?: number; offset?: number }): Promise<
     Array<{
       id: string;
       name: string;
@@ -435,10 +427,7 @@ export class AuthenticatedSession extends RpcTarget {
 
   async deleteAccount(): Promise<{ success: boolean }> {
     // Delete user's portfolio (cascades to bounty_actions, audit_logs, notifications)
-    await db
-      .deleteFrom("bounty_portfolios")
-      .where("user_id", "=", this.userId)
-      .execute();
+    await db.deleteFrom("bounty_portfolios").where("user_id", "=", this.userId).execute();
 
     // Delete user
     await db.deleteFrom("users").where("id", "=", this.userId).execute();
