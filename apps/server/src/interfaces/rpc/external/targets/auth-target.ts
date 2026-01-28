@@ -5,7 +5,6 @@ import { AuthenticatedSession } from "@/interfaces/rpc/external/targets/authenti
 
 /**
  * Auth RPC Target (External)
- * Public endpoint - no authentication required
  * Returns AuthenticatedSession on successful auth
  */
 export class AuthTarget extends RpcTarget {

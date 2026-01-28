@@ -31,7 +31,7 @@ async function externalRpcHandler(request: Request): Promise<Response> {
         error: "External RPC error",
         message: error instanceof Error ? error.message : "Unknown error",
       }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
+      { status: 500, headers: { "Content-Type": "application/json" } },
     );
   }
 }
@@ -40,8 +40,6 @@ const rpcAdapter = createServerAdapter(externalRpcHandler);
 
 const router = Router();
 
-// All external routes go through auth endpoint
-// No middleware needed - capability-based security via AuthenticatedSession
-router.post("/auth", rpcAdapter);
+router.post("/api", rpcAdapter);
 
 export default router;
