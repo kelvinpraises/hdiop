@@ -1,4 +1,4 @@
-import { NeynarAPIClient, isApiErrorResponse } from "@neynar/nodejs-sdk";
+import { Configuration, NeynarAPIClient, isApiErrorResponse } from "@neynar/nodejs-sdk";
 
 export interface Cast {
   hash: string;
@@ -30,7 +30,7 @@ export interface Cast {
   };
   channel?: {
     id: string;
-    name: string;
+    name?: string;
     image_url?: string;
   } | null;
 }
@@ -69,7 +69,8 @@ function createNeynarClient(): NeynarAPIClient {
     throw new Error("NEYNAR_API_KEY not found in environment variables");
   }
 
-  return new NeynarAPIClient(apiKey);
+  const config = new Configuration({ apiKey });
+  return new NeynarAPIClient(config);
 }
 
 const client = createNeynarClient();
@@ -78,10 +79,7 @@ export const farcasterService = {
   /**
    * Publish a cast (post)
    */
-  async publishCast(
-    text: string,
-    parentHash?: string
-  ): Promise<{ hash: string }> {
+  async publishCast(text: string, parentHash?: string): Promise<{ hash: string }> {
     const signerUuid = process.env.FARCASTER_SIGNER_UUID;
 
     if (!signerUuid) {
@@ -96,9 +94,12 @@ export const farcasterService = {
       });
 
       return {
-        hash: result.hash,
+        hash: result.cast.hash,
       };
     } catch (error) {
+      if (isApiErrorResponse(error)) {
+        throw new Error(`Failed to publish cast: ${JSON.stringify(error.response.data)}`);
+      }
       throw new Error(`Failed to publish cast: ${error}`);
     }
   },
@@ -110,7 +111,7 @@ export const farcasterService = {
   async sendDirectCast(recipientFid: number, text: string): Promise<void> {
     // TODO: Implement when Neynar SDK supports direct casts
     console.warn(
-      `sendDirectCast not yet implemented. Would send to FID ${recipientFid}: ${text}`
+      `sendDirectCast not yet implemented. Would send to FID ${recipientFid}: ${text}`,
     );
     throw new Error("Direct casts not yet supported by Neynar SDK");
   },
@@ -123,7 +124,7 @@ export const farcasterService = {
       const result = await client.fetchFeed({
         feedType: "filter",
         filterType: "fids",
-        fids: `${fid}`,
+        fids: [fid],
         limit,
       });
 
@@ -144,15 +145,19 @@ export const farcasterService = {
         embeds: cast.embeds,
         reactions: cast.reactions,
         replies: cast.replies,
-        channel: cast.channel ? {
-          id: cast.channel.id,
-          name: cast.channel.name,
-          image_url: cast.channel.image_url,
-        } : null,
+        channel: cast.channel
+          ? {
+              id: cast.channel.id,
+              name: cast.channel.name || cast.channel.id,
+              image_url: cast.channel.image_url,
+            }
+          : null,
       }));
     } catch (error) {
       if (isApiErrorResponse(error)) {
-        throw new Error(`Failed to fetch feed for FID ${fid}: ${JSON.stringify(error.response.data)}`);
+        throw new Error(
+          `Failed to fetch feed for FID ${fid}: ${JSON.stringify(error.response.data)}`,
+        );
       }
       throw new Error(`Failed to fetch feed for FID ${fid}: ${error}`);
     }
@@ -185,15 +190,19 @@ export const farcasterService = {
         embeds: result.cast.embeds,
         reactions: result.cast.reactions,
         replies: result.cast.replies,
-        channel: result.cast.channel ? {
-          id: result.cast.channel.id,
-          name: result.cast.channel.name,
-          image_url: result.cast.channel.image_url,
-        } : null,
+        channel: result.cast.channel
+          ? {
+              id: result.cast.channel.id,
+              name: result.cast.channel.name,
+              image_url: result.cast.channel.image_url,
+            }
+          : null,
       };
     } catch (error) {
       if (isApiErrorResponse(error)) {
-        throw new Error(`Failed to fetch cast ${hash}: ${JSON.stringify(error.response.data)}`);
+        throw new Error(
+          `Failed to fetch cast ${hash}: ${JSON.stringify(error.response.data)}`,
+        );
       }
       throw new Error(`Failed to fetch cast ${hash}: ${error}`);
     }
@@ -246,7 +255,11 @@ export const farcasterService = {
       }
 
       // Get root cast if different from parent
-      if (cast.thread_hash && cast.thread_hash !== castHash && cast.thread_hash !== cast.parent_hash) {
+      if (
+        cast.thread_hash &&
+        cast.thread_hash !== castHash &&
+        cast.thread_hash !== cast.parent_hash
+      ) {
         try {
           context.rootCast = await this.getCast(cast.thread_hash);
         } catch (error) {
@@ -256,10 +269,16 @@ export const farcasterService = {
 
       // Get channel info if cast is in a channel
       if (cast.channel) {
-        context.channel = cast.channel;
+        context.channel = {
+          id: cast.channel.id,
+          name: cast.channel.name || cast.channel.id,
+          image_url: cast.channel.image_url,
+        };
       } else if (cast.parent_url) {
         // Try to extract channel from parent_url
-        const channelMatch = cast.parent_url.match(/https:\/\/warpcast\.com\/~\/channel\/([^\/]+)/);
+        const channelMatch = cast.parent_url.match(
+          /https:\/\/warpcast\.com\/~\/channel\/([^\/]+)/,
+        );
         if (channelMatch) {
           try {
             const channelResult = await client.lookupChannel({ id: channelMatch[1] });
@@ -284,7 +303,7 @@ export const farcasterService = {
             parentUrl: `https://warpcast.com/~/conversations/${cast.thread_hash}`,
             limit: 5,
           });
-          
+
           context.recentReplies = feedResult.casts.map((c: any) => ({
             hash: c.hash,
             author: {
@@ -302,21 +321,28 @@ export const farcasterService = {
             embeds: c.embeds,
             reactions: c.reactions,
             replies: c.replies,
-            channel: c.channel ? {
-              id: c.channel.id,
-              name: c.channel.name,
-              image_url: c.channel.image_url,
-            } : null,
+            channel: c.channel
+              ? {
+                  id: c.channel.id,
+                  name: c.channel.name,
+                  image_url: c.channel.image_url,
+                }
+              : null,
           }));
         } catch (error) {
-          console.warn(`Failed to fetch recent replies for thread ${cast.thread_hash}:`, error);
+          console.warn(
+            `Failed to fetch recent replies for thread ${cast.thread_hash}:`,
+            error,
+          );
         }
       }
 
       return context;
     } catch (error) {
       if (isApiErrorResponse(error)) {
-        throw new Error(`Failed to get conversation context for ${castHash}: ${JSON.stringify(error.response.data)}`);
+        throw new Error(
+          `Failed to get conversation context for ${castHash}: ${JSON.stringify(error.response.data)}`,
+        );
       }
       throw new Error(`Failed to get conversation context for ${castHash}: ${error}`);
     }
@@ -351,15 +377,19 @@ export const farcasterService = {
         embeds: cast.embeds,
         reactions: cast.reactions,
         replies: cast.replies,
-        channel: cast.channel ? {
-          id: cast.channel.id,
-          name: cast.channel.name,
-          image_url: cast.channel.image_url,
-        } : null,
+        channel: cast.channel
+          ? {
+              id: cast.channel.id,
+              name: cast.channel.name,
+              image_url: cast.channel.image_url,
+            }
+          : null,
       }));
     } catch (error) {
       if (isApiErrorResponse(error)) {
-        throw new Error(`Failed to fetch feed for parent URL ${parentUrl}: ${JSON.stringify(error.response.data)}`);
+        throw new Error(
+          `Failed to fetch feed for parent URL ${parentUrl}: ${JSON.stringify(error.response.data)}`,
+        );
       }
       throw new Error(`Failed to fetch feed for parent URL ${parentUrl}: ${error}`);
     }
@@ -394,15 +424,19 @@ export const farcasterService = {
         embeds: cast.embeds,
         reactions: cast.reactions,
         replies: cast.replies,
-        channel: cast.channel ? {
-          id: cast.channel.id,
-          name: cast.channel.name,
-          image_url: cast.channel.image_url,
-        } : null,
+        channel: cast.channel
+          ? {
+              id: cast.channel.id,
+              name: cast.channel.name,
+              image_url: cast.channel.image_url,
+            }
+          : null,
       }));
     } catch (error) {
       if (isApiErrorResponse(error)) {
-        throw new Error(`Failed to fetch feed for channel ${channelId}: ${JSON.stringify(error.response.data)}`);
+        throw new Error(
+          `Failed to fetch feed for channel ${channelId}: ${JSON.stringify(error.response.data)}`,
+        );
       }
       throw new Error(`Failed to fetch feed for channel ${channelId}: ${error}`);
     }
