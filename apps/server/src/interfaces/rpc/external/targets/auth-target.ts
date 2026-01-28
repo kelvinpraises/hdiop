@@ -1,29 +1,17 @@
 import { RpcTarget } from "capnweb";
 
 import { authService } from "@/services/system/auth-service";
+import { AuthenticatedSession } from "@/interfaces/rpc/external/targets/authenticated-session";
 
 /**
  * Auth RPC Target (External)
- * Handles Farcaster authentication and account management
+ * Public endpoint - no authentication required
+ * Returns AuthenticatedSession on successful auth
  */
 export class AuthTarget extends RpcTarget {
-  async authenticateUser(params: { fid: number }): Promise<{
-    userId: number;
-    username: string;
-    portfolioId: number;
-  }> {
-    const user = await authService.authenticateUser(params.fid);
+  async authenticate(params: { accessToken: string }): Promise<AuthenticatedSession> {
+    const { user, portfolioId } = await authService.authenticateUser(params.accessToken);
 
-    return {
-      userId: user.id,
-      username: user.username,
-      portfolioId: user.portfolioId,
-    };
-  }
-
-  async deleteAccount(params: { userId: number }): Promise<{ success: boolean }> {
-    await authService.deleteUser(params.userId);
-
-    return { success: true };
+    return new AuthenticatedSession(user.id, portfolioId);
   }
 }

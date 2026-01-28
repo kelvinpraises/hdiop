@@ -8,9 +8,10 @@ export type UpdateableTimestamp = ColumnType<
   string | undefined
 >;
 
-// Users table - Farcaster-based authentication
+// Users table - Farcaster-based authentication via Privy
 export interface UsersTable {
   id: Generated<number>;
+  privy_did: string; // Privy DID (UNIQUE)
   fid: number; // Farcaster ID (UNIQUE)
   username: string;
   created_at: Timestamp;

@@ -1,4 +1,4 @@
-import { NeynarAPIClient } from "@neynar/nodejs-sdk";
+import { NeynarAPIClient, isApiErrorResponse } from "@neynar/nodejs-sdk";
 
 export interface Cast {
   hash: string;
@@ -10,8 +10,10 @@ export interface Cast {
   };
   text: string;
   timestamp: string;
-  parent_hash?: string;
-  parent_url?: string;
+  parent_hash?: string | null;
+  parent_url?: string | null;
+  root_parent_url?: string | null;
+  thread_hash?: string | null;
   embeds?: Array<{
     url?: string;
     cast_id?: {
@@ -26,6 +28,11 @@ export interface Cast {
   replies?: {
     count: number;
   };
+  channel?: {
+    id: string;
+    name: string;
+    image_url?: string;
+  } | null;
 }
 
 export interface User {
@@ -41,6 +48,18 @@ export interface User {
   follower_count: number;
   following_count: number;
   verifications: string[];
+}
+
+export interface ConversationContext {
+  parentCast?: Cast;
+  rootCast?: Cast;
+  channel?: {
+    id: string;
+    name: string;
+    description?: string;
+    image_url?: string;
+  };
+  recentReplies?: Cast[];
 }
 
 function createNeynarClient(): NeynarAPIClient {
@@ -70,8 +89,10 @@ export const farcasterService = {
     }
 
     try {
-      const result = await client.publishCast(signerUuid, text, {
-        replyTo: parentHash,
+      const result = await client.publishCast({
+        signerUuid,
+        text,
+        parent: parentHash,
       });
 
       return {
@@ -95,13 +116,14 @@ export const farcasterService = {
   },
 
   /**
-   * Get user feed - Placeholder
+   * Get user feed
    */
   async getFeed(fid: number, limit: number = 25): Promise<Cast[]> {
     try {
-      const result = await client.fetchFeed("filter", {
+      const result = await client.fetchFeed({
+        feedType: "filter",
         filterType: "fids",
-        fids: [fid],
+        fids: `${fid}`,
         limit,
       });
 
@@ -110,18 +132,28 @@ export const farcasterService = {
         author: {
           fid: cast.author.fid,
           username: cast.author.username,
-          display_name: cast.author.display_name,
-          pfp_url: cast.author.pfp_url,
+          display_name: cast.author.display_name || cast.author.username,
+          pfp_url: cast.author.pfp_url || "",
         },
         text: cast.text,
         timestamp: cast.timestamp,
         parent_hash: cast.parent_hash,
         parent_url: cast.parent_url,
+        root_parent_url: cast.root_parent_url,
+        thread_hash: cast.thread_hash,
         embeds: cast.embeds,
         reactions: cast.reactions,
         replies: cast.replies,
+        channel: cast.channel ? {
+          id: cast.channel.id,
+          name: cast.channel.name,
+          image_url: cast.channel.image_url,
+        } : null,
       }));
     } catch (error) {
+      if (isApiErrorResponse(error)) {
+        throw new Error(`Failed to fetch feed for FID ${fid}: ${JSON.stringify(error.response.data)}`);
+      }
       throw new Error(`Failed to fetch feed for FID ${fid}: ${error}`);
     }
   },
@@ -131,25 +163,38 @@ export const farcasterService = {
    */
   async getCast(hash: string): Promise<Cast> {
     try {
-      const result = await client.lookUpCastByHashOrWarpcastUrl(hash, "hash");
+      const result = await client.lookupCastByHashOrUrl({
+        identifier: hash,
+        type: "hash",
+      });
 
       return {
         hash: result.cast.hash,
         author: {
           fid: result.cast.author.fid,
           username: result.cast.author.username,
-          display_name: result.cast.author.display_name,
-          pfp_url: result.cast.author.pfp_url,
+          display_name: result.cast.author.display_name || result.cast.author.username,
+          pfp_url: result.cast.author.pfp_url || "",
         },
         text: result.cast.text,
         timestamp: result.cast.timestamp,
         parent_hash: result.cast.parent_hash,
         parent_url: result.cast.parent_url,
+        root_parent_url: result.cast.root_parent_url,
+        thread_hash: result.cast.thread_hash,
         embeds: result.cast.embeds,
         reactions: result.cast.reactions,
         replies: result.cast.replies,
+        channel: result.cast.channel ? {
+          id: result.cast.channel.id,
+          name: result.cast.channel.name,
+          image_url: result.cast.channel.image_url,
+        } : null,
       };
     } catch (error) {
+      if (isApiErrorResponse(error)) {
+        throw new Error(`Failed to fetch cast ${hash}: ${JSON.stringify(error.response.data)}`);
+      }
       throw new Error(`Failed to fetch cast ${hash}: ${error}`);
     }
   },
@@ -159,7 +204,7 @@ export const farcasterService = {
    */
   async getUser(fid: number): Promise<User> {
     try {
-      const result = await client.fetchBulkUsers([fid]);
+      const result = await client.fetchBulkUsers({ fids: [fid] });
 
       if (!result.users || result.users.length === 0) {
         throw new Error(`User with FID ${fid} not found`);
@@ -170,8 +215,8 @@ export const farcasterService = {
       return {
         fid: user.fid,
         username: user.username,
-        display_name: user.display_name,
-        pfp_url: user.pfp_url,
+        display_name: user.display_name || user.username,
+        pfp_url: user.pfp_url || "",
         profile: user.profile,
         follower_count: user.follower_count,
         following_count: user.following_count,
@@ -179,6 +224,187 @@ export const farcasterService = {
       };
     } catch (error) {
       throw new Error(`Failed to fetch user ${fid}: ${error}`);
+    }
+  },
+
+  /**
+   * Get conversation context for a cast
+   * This fetches the parent cast, root cast, and channel info if available
+   */
+  async getConversationContext(castHash: string): Promise<ConversationContext> {
+    try {
+      const cast = await this.getCast(castHash);
+      const context: ConversationContext = {};
+
+      // Get parent cast if it exists
+      if (cast.parent_hash) {
+        try {
+          context.parentCast = await this.getCast(cast.parent_hash);
+        } catch (error) {
+          console.warn(`Failed to fetch parent cast ${cast.parent_hash}:`, error);
+        }
+      }
+
+      // Get root cast if different from parent
+      if (cast.thread_hash && cast.thread_hash !== castHash && cast.thread_hash !== cast.parent_hash) {
+        try {
+          context.rootCast = await this.getCast(cast.thread_hash);
+        } catch (error) {
+          console.warn(`Failed to fetch root cast ${cast.thread_hash}:`, error);
+        }
+      }
+
+      // Get channel info if cast is in a channel
+      if (cast.channel) {
+        context.channel = cast.channel;
+      } else if (cast.parent_url) {
+        // Try to extract channel from parent_url
+        const channelMatch = cast.parent_url.match(/https:\/\/warpcast\.com\/~\/channel\/([^\/]+)/);
+        if (channelMatch) {
+          try {
+            const channelResult = await client.lookupChannel({ id: channelMatch[1] });
+            context.channel = {
+              id: channelResult.channel.id,
+              name: channelResult.channel.name || channelMatch[1],
+              description: channelResult.channel.description,
+              image_url: channelResult.channel.image_url,
+            };
+          } catch (error) {
+            console.warn(`Failed to fetch channel ${channelMatch[1]}:`, error);
+          }
+        }
+      }
+
+      // Get recent replies in the thread for additional context
+      if (cast.thread_hash) {
+        try {
+          const feedResult = await client.fetchFeed({
+            feedType: "filter",
+            filterType: "parent_url",
+            parentUrl: `https://warpcast.com/~/conversations/${cast.thread_hash}`,
+            limit: 5,
+          });
+          
+          context.recentReplies = feedResult.casts.map((c: any) => ({
+            hash: c.hash,
+            author: {
+              fid: c.author.fid,
+              username: c.author.username,
+              display_name: c.author.display_name || c.author.username,
+              pfp_url: c.author.pfp_url || "",
+            },
+            text: c.text,
+            timestamp: c.timestamp,
+            parent_hash: c.parent_hash,
+            parent_url: c.parent_url,
+            root_parent_url: c.root_parent_url,
+            thread_hash: c.thread_hash,
+            embeds: c.embeds,
+            reactions: c.reactions,
+            replies: c.replies,
+            channel: c.channel ? {
+              id: c.channel.id,
+              name: c.channel.name,
+              image_url: c.channel.image_url,
+            } : null,
+          }));
+        } catch (error) {
+          console.warn(`Failed to fetch recent replies for thread ${cast.thread_hash}:`, error);
+        }
+      }
+
+      return context;
+    } catch (error) {
+      if (isApiErrorResponse(error)) {
+        throw new Error(`Failed to get conversation context for ${castHash}: ${JSON.stringify(error.response.data)}`);
+      }
+      throw new Error(`Failed to get conversation context for ${castHash}: ${error}`);
+    }
+  },
+
+  /**
+   * Get feed by parent URL (e.g., channel feed)
+   */
+  async getFeedByParentUrl(parentUrl: string, limit: number = 25): Promise<Cast[]> {
+    try {
+      const result = await client.fetchFeed({
+        feedType: "filter",
+        filterType: "parent_url",
+        parentUrl,
+        limit,
+      });
+
+      return result.casts.map((cast: any) => ({
+        hash: cast.hash,
+        author: {
+          fid: cast.author.fid,
+          username: cast.author.username,
+          display_name: cast.author.display_name || cast.author.username,
+          pfp_url: cast.author.pfp_url || "",
+        },
+        text: cast.text,
+        timestamp: cast.timestamp,
+        parent_hash: cast.parent_hash,
+        parent_url: cast.parent_url,
+        root_parent_url: cast.root_parent_url,
+        thread_hash: cast.thread_hash,
+        embeds: cast.embeds,
+        reactions: cast.reactions,
+        replies: cast.replies,
+        channel: cast.channel ? {
+          id: cast.channel.id,
+          name: cast.channel.name,
+          image_url: cast.channel.image_url,
+        } : null,
+      }));
+    } catch (error) {
+      if (isApiErrorResponse(error)) {
+        throw new Error(`Failed to fetch feed for parent URL ${parentUrl}: ${JSON.stringify(error.response.data)}`);
+      }
+      throw new Error(`Failed to fetch feed for parent URL ${parentUrl}: ${error}`);
+    }
+  },
+
+  /**
+   * Get feed by channel ID
+   */
+  async getFeedByChannel(channelId: string, limit: number = 25): Promise<Cast[]> {
+    try {
+      const result = await client.fetchFeed({
+        feedType: "filter",
+        filterType: "channel_id",
+        channelId,
+        limit,
+      });
+
+      return result.casts.map((cast: any) => ({
+        hash: cast.hash,
+        author: {
+          fid: cast.author.fid,
+          username: cast.author.username,
+          display_name: cast.author.display_name || cast.author.username,
+          pfp_url: cast.author.pfp_url || "",
+        },
+        text: cast.text,
+        timestamp: cast.timestamp,
+        parent_hash: cast.parent_hash,
+        parent_url: cast.parent_url,
+        root_parent_url: cast.root_parent_url,
+        thread_hash: cast.thread_hash,
+        embeds: cast.embeds,
+        reactions: cast.reactions,
+        replies: cast.replies,
+        channel: cast.channel ? {
+          id: cast.channel.id,
+          name: cast.channel.name,
+          image_url: cast.channel.image_url,
+        } : null,
+      }));
+    } catch (error) {
+      if (isApiErrorResponse(error)) {
+        throw new Error(`Failed to fetch feed for channel ${channelId}: ${JSON.stringify(error.response.data)}`);
+      }
+      throw new Error(`Failed to fetch feed for channel ${channelId}: ${error}`);
     }
   },
 };

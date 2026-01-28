@@ -3,10 +3,11 @@ import { Kysely, sql } from "kysely";
 import { DB } from "@/infrastructure/database/schema";
 
 export async function up(db: Kysely<DB>): Promise<void> {
-  // Users table - Farcaster-based authentication
+  // Users table - Farcaster-based authentication via Privy
   await db.schema
     .createTable("users")
     .addColumn("id", "integer", (col) => col.primaryKey().autoIncrement())
+    .addColumn("privy_did", "text", (col) => col.notNull().unique())
     .addColumn("fid", "integer", (col) => col.notNull().unique())
     .addColumn("username", "text", (col) => col.notNull())
     .addColumn("created_at", "text", (col) =>

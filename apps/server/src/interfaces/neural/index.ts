@@ -230,8 +230,44 @@ Evaluate submissions and select a winner based on the policy above.
   /**
    * TRIGGER: farcaster webhook
    */
-  async handleMention(castHash: string, authorFid: number, text: string): Promise<void> {
+  async handleMention(
+    castHash: string,
+    authorFid: number,
+    text: string,
+    conversationContext?: any
+  ): Promise<void> {
     const agent = mastra.getAgent("socialAgent");
+
+    // Build context-aware system prompt
+    let contextInfo = "";
+    
+    if (conversationContext) {
+      if (conversationContext.channel) {
+        contextInfo += `\n\nCONTEXT: This conversation is in the "${conversationContext.channel.name}" channel.`;
+        if (conversationContext.channel.description) {
+          contextInfo += `\nChannel description: ${conversationContext.channel.description}`;
+        }
+      }
+
+      if (conversationContext.parentCast) {
+        contextInfo += `\n\nPARENT CAST (what they're replying to):`;
+        contextInfo += `\nAuthor: @${conversationContext.parentCast.author.username}`;
+        contextInfo += `\nText: "${conversationContext.parentCast.text}"`;
+      }
+
+      if (conversationContext.rootCast && conversationContext.rootCast.hash !== conversationContext.parentCast?.hash) {
+        contextInfo += `\n\nORIGINAL THREAD:`;
+        contextInfo += `\nAuthor: @${conversationContext.rootCast.author.username}`;
+        contextInfo += `\nText: "${conversationContext.rootCast.text}"`;
+      }
+
+      if (conversationContext.recentReplies && conversationContext.recentReplies.length > 0) {
+        contextInfo += `\n\nRECENT REPLIES IN THREAD:`;
+        conversationContext.recentReplies.slice(0, 3).forEach((reply: any) => {
+          contextInfo += `\n- @${reply.author.username}: "${reply.text}"`;
+        });
+      }
+    }
 
     const systemPrompt = `
 You are a friendly bounty bot on Farcaster.
@@ -241,8 +277,9 @@ RULES:
 - Keep responses under 280 characters
 - Use replyToCast tool to respond
 - Be helpful and friendly
+- Consider the conversation context when responding${contextInfo}
 
-User mentioned you in a cast. Respond appropriately.
+User mentioned you in a cast. Respond appropriately based on the full conversation context.
     `;
 
     await agent.generate(

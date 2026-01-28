@@ -65,12 +65,18 @@ const webhookController = {
       console.log(`[webhook] Received mention from @${data.author.username}`);
       console.log(`[webhook] Cast hash: ${data.hash}`);
       console.log(`[webhook] Text: ${data.text}`);
+      console.log(`[webhook] Parent hash: ${data.parent_hash || "none"}`);
+      console.log(`[webhook] Parent URL: ${data.parent_url || "none"}`);
 
-      // Push to mention queue
+      // Push to mention queue with full context
       await mentionQueue.add("process-mention", {
         castHash: data.hash,
         authorFid: data.author.fid,
         text: data.text,
+        parentHash: data.parent_hash,
+        parentUrl: data.parent_url,
+        rootParentUrl: data.root_parent_url,
+        threadHash: data.thread_hash,
       });
 
       // Return 200 immediately to acknowledge receipt

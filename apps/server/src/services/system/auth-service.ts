@@ -1,47 +1,81 @@
+import { PrivyClient } from "@privy-io/server-auth";
 import { sql } from "kysely";
 
 import { db } from "@/infrastructure/database/turso-connection";
 import { User } from "@/models/User";
-import { farcasterService } from "@/services/system/farcaster-service";
+
+const privy = new PrivyClient(
+  process.env.PRIVY_APP_ID!,
+  process.env.PRIVY_APP_SECRET!
+);
 
 export const authService = {
   /**
-   * Verify Farcaster authentication
-   * In production, this would verify a signature from the user
-   * For now, we just validate the FID exists on Farcaster
+   * Authenticate user with Privy access token
+   * Extracts Farcaster FID from Privy user data
    */
-  async verifyFarcasterAuth(fid: number, signature?: string): Promise<User> {
+  async authenticateUser(accessToken: string): Promise<{
+    user: User;
+    portfolioId: number;
+  }> {
     try {
-      // Verify the user exists on Farcaster
-      const farcasterUser = await farcasterService.getUser(fid);
+      // Verify Privy access token
+      const claims = await privy.verifyAuthToken(accessToken);
+      const privyDid = claims.userId;
 
-      // Get or create user in our database
-      const user = await this.getOrCreateUser(fid, farcasterUser.username);
+      // Get full Privy user data to extract FID
+      const privyUser = await privy.getUser(privyDid);
 
-      return user;
+      // Extract Farcaster account
+      const farcasterAccount = privyUser.linkedAccounts?.find(
+        (account: any) => account.type === "farcaster"
+      ) as any;
+
+      if (!farcasterAccount) {
+        throw new Error("No Farcaster account linked to Privy user");
+      }
+
+      const fid = farcasterAccount.fid as number;
+      const username = (farcasterAccount.username as string) || `user-${fid}`;
+
+      // Get or create user
+      const user = await this.getOrCreateUser(privyDid, fid, username);
+
+      // Get or create portfolio
+      const portfolio = await this.getOrCreatePortfolio(user.id);
+
+      return {
+        user,
+        portfolioId: portfolio.id,
+      };
     } catch (error) {
-      throw new Error(`Failed to verify Farcaster auth for FID ${fid}: ${error}`);
+      throw new Error(`Authentication failed: ${error}`);
     }
   },
 
   /**
-   * Get or create user by Farcaster FID
+   * Get or create user by Privy DID and Farcaster FID
    */
-  async getOrCreateUser(fid: number, username: string): Promise<User> {
-    // Check if user exists
+  async getOrCreateUser(
+    privyDid: string,
+    fid: number,
+    username: string
+  ): Promise<User> {
+    // Check if user exists by Privy DID
     const existingUser = await db
       .selectFrom("users")
       .selectAll()
-      .where("fid", "=", fid)
+      .where("privy_did", "=", privyDid)
       .executeTakeFirst();
 
     if (existingUser) {
-      // Update username if changed
-      if (existingUser.username !== username) {
+      // Update username/FID if changed
+      if (existingUser.username !== username || existingUser.fid !== fid) {
         await db
           .updateTable("users")
           .set({
             username,
+            fid,
             updated_at: sql`CURRENT_TIMESTAMP`,
           })
           .where("id", "=", existingUser.id)
@@ -50,6 +84,7 @@ export const authService = {
         return {
           ...existingUser,
           username,
+          fid,
         };
       }
 
@@ -60,6 +95,7 @@ export const authService = {
     const result = await db
       .insertInto("users")
       .values({
+        privy_did: privyDid,
         fid,
         username,
       })
@@ -67,7 +103,72 @@ export const authService = {
       .executeTakeFirst();
 
     if (!result) {
-      throw new Error(`Failed to create user for FID ${fid}`);
+      throw new Error(`Failed to create user for Privy DID ${privyDid}`);
+    }
+
+    return result;
+  },
+
+  /**
+   * Get or create portfolio for user
+   */
+  async getOrCreatePortfolio(userId: number): Promise<{
+    id: number;
+    wallet_address: string;
+    privy_wallet_id: string;
+  }> {
+    // Check if portfolio exists
+    const existingPortfolio = await db
+      .selectFrom("bounty_portfolios")
+      .select(["id", "wallet_address", "privy_wallet_id"])
+      .where("user_id", "=", userId)
+      .executeTakeFirst();
+
+    if (existingPortfolio) {
+      return existingPortfolio;
+    }
+
+    // Create wallet via Privy
+    const wallet = await privy.walletApi.createWallet({
+      chainType: "ethereum",
+    });
+
+    // Create default policy
+    const defaultPolicy = {
+      creation_phase: {
+        prompt: "Create engaging bounties that encourage community participation",
+        skills: [],
+      },
+      evaluation_phase: {
+        prompt: "Evaluate submissions fairly based on quality and creativity",
+        skills: [],
+      },
+      decision_phase: {
+        prompt: "Select the best submission that meets all requirements",
+        skills: [],
+      },
+      budget_limits: {
+        max_bounty_budget: 100,
+        daily_limit: 500,
+        monthly_limit: 5000,
+      },
+    };
+
+    // Create portfolio
+    const result = await db
+      .insertInto("bounty_portfolios")
+      .values({
+        user_id: userId,
+        wallet_address: wallet.address,
+        privy_wallet_id: wallet.id,
+        policy_json: defaultPolicy as any,
+        wallet_balances: {} as any,
+      })
+      .returning(["id", "wallet_address", "privy_wallet_id"])
+      .executeTakeFirst();
+
+    if (!result) {
+      throw new Error(`Failed to create portfolio for user ${userId}`);
     }
 
     return result;
@@ -92,6 +193,17 @@ export const authService = {
       .selectFrom("users")
       .selectAll()
       .where("fid", "=", fid)
+      .executeTakeFirst();
+  },
+
+  /**
+   * Get user by Privy DID
+   */
+  async getUserByPrivyDid(privyDid: string): Promise<User | undefined> {
+    return await db
+      .selectFrom("users")
+      .selectAll()
+      .where("privy_did", "=", privyDid)
       .executeTakeFirst();
   },
 
