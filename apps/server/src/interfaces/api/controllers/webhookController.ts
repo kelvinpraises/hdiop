@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
 
+import { mentionQueue } from "@/infrastructure/queue/config";
+
 interface WebhookCastCreatedData {
   created_at: number;
   type: "cast.created";
@@ -64,15 +66,12 @@ const webhookController = {
       console.log(`[webhook] Cast hash: ${data.hash}`);
       console.log(`[webhook] Text: ${data.text}`);
 
-      // TODO: Push to mention queue (Phase 7)
-      // await mentionQueue.add('process-mention', {
-      //   castHash: data.hash,
-      //   authorFid: data.author.fid,
-      //   authorUsername: data.author.username,
-      //   text: data.text,
-      //   parentHash: data.parent_hash,
-      //   timestamp: new Date(data.timestamp).getTime(),
-      // });
+      // Push to mention queue
+      await mentionQueue.add("process-mention", {
+        castHash: data.hash,
+        authorFid: data.author.fid,
+        text: data.text,
+      });
 
       // Return 200 immediately to acknowledge receipt
       return res.status(200).json({ status: "received" });
