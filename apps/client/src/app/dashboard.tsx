@@ -1,8 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { usePrivy } from "@privy-io/react-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/card";
 import { Button } from "@/components/button";
-import { Activity, DollarSign, Target, TrendingUp } from "lucide-react";
+import { Activity, DollarSign, Target, TrendingUp, Sparkles, Rocket } from "lucide-react";
 
 export const Route = createFileRoute("/dashboard")({
   component: DashboardPage,
@@ -10,6 +10,12 @@ export const Route = createFileRoute("/dashboard")({
 
 function DashboardPage() {
   const { user, logout } = usePrivy();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate({ to: "/" });
+  };
 
   return (
     <div className="min-h-screen p-4 pb-20">
@@ -18,7 +24,7 @@ function DashboardPage() {
         <div className="flex items-center justify-between mb-2">
           <h1 className="text-2xl font-serif font-light text-white">Dashboard</h1>
           <Button
-            onClick={logout}
+            onClick={handleLogout}
             variant="ghost"
             size="sm"
             className="text-slate-400 hover:text-white"
@@ -82,31 +88,33 @@ function DashboardPage() {
         </Card>
       </div>
 
-      {/* Recent Activity */}
+      {/* Empty State - Recent Activity */}
       <Card className="bg-white/5 border-white/10 backdrop-blur-sm mb-6">
         <CardHeader>
           <CardTitle className="text-white">Recent Activity</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-slate-400 text-sm text-center py-8">
-            No activity yet. Create your first bounty to get started!
-          </p>
+          <div className="flex flex-col items-center justify-center py-12">
+            <div className="relative mb-6">
+              <div className="absolute inset-0 bg-gradient-to-r from-cyan-500/20 to-blue-500/20 blur-2xl rounded-full" />
+              <div className="relative bg-gradient-to-br from-cyan-500/10 to-blue-500/10 p-6 rounded-full border border-cyan-500/20">
+                <Sparkles className="w-12 h-12 text-cyan-400" />
+              </div>
+            </div>
+            <h3 className="text-white font-medium text-lg mb-2">No activity yet</h3>
+            <p className="text-slate-400 text-sm text-center mb-6 max-w-xs">
+              Your bounty journey starts here. Create your first AI-powered bounty and watch the magic happen!
+            </p>
+            <Button
+              onClick={() => navigate({ to: "/create" })}
+              className="bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white border-0 flex items-center gap-2"
+            >
+              <Rocket className="w-4 h-4" />
+              Create Your First Bounty
+            </Button>
+          </div>
         </CardContent>
       </Card>
-
-      {/* Quick Actions */}
-      <div className="flex gap-3">
-        <Link to="/create" className="flex-1">
-          <Button className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white border-0">
-            Create Bounty
-          </Button>
-        </Link>
-        <Link to="/leaderboard" className="flex-1">
-          <Button variant="outline" className="w-full border-white/20 text-white hover:bg-white/10">
-            Leaderboard
-          </Button>
-        </Link>
-      </div>
 
       {/* Bottom Navigation */}
       <BottomNav />
@@ -118,29 +126,29 @@ function BottomNav() {
   return (
     <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-black/80 backdrop-blur-xl border-t border-white/10 px-4 py-3">
       <div className="flex items-center justify-around">
-        <Link
-          to="/dashboard"
+        <a
+          href="/dashboard"
           className="flex flex-col items-center gap-1 text-cyan-400"
         >
           <Activity className="w-5 h-5" />
           <span className="text-xs">Dashboard</span>
-        </Link>
-        <Link
-          to="/create"
+        </a>
+        <a
+          href="/create"
           className="flex flex-col items-center gap-1 text-slate-400 hover:text-white"
         >
           <Target className="w-5 h-5" />
           <span className="text-xs">Create</span>
-        </Link>
-        <Link
-          to="/leaderboard"
+        </a>
+        <a
+          href="/leaderboard"
           className="flex flex-col items-center gap-1 text-slate-400 hover:text-white"
         >
           <TrendingUp className="w-5 h-5" />
           <span className="text-xs">Leaderboard</span>
-        </Link>
-        <Link
-          to="/settings"
+        </a>
+        <a
+          href="/settings"
           className="flex flex-col items-center gap-1 text-slate-400 hover:text-white"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -148,7 +156,7 @@ function BottomNav() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
           <span className="text-xs">Settings</span>
-        </Link>
+        </a>
       </div>
     </nav>
   );

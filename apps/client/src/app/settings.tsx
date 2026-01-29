@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { usePrivy } from "@privy-io/react-auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/card";
 import { Button } from "@/components/button";
@@ -14,12 +14,18 @@ export const Route = createFileRoute("/settings")({
 
 function SettingsPage() {
   const { user, logout } = usePrivy();
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState({
     newSubmissions: true,
     winnerSelected: true,
     paymentSent: true,
     lowFunds: true,
   });
+
+  const handleLogout = async () => {
+    await logout();
+    navigate({ to: "/" });
+  };
 
   return (
     <div className="min-h-screen p-4 pb-24">
@@ -153,7 +159,7 @@ function SettingsPage() {
 
       {/* Logout */}
       <Button
-        onClick={logout}
+        onClick={handleLogout}
         variant="outline"
         className="w-full border-white/20 text-white hover:bg-white/10 flex items-center justify-center gap-2"
       >

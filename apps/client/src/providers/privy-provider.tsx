@@ -12,7 +12,7 @@ export function PrivyProvider({ children }: PrivyProviderProps) {
     <PrivyProviderSDK
       appId={appId}
       config={{
-        loginMethods: ["farcaster", "email"],
+        loginMethods: ["farcaster"],
         appearance: {
           theme: "dark",
           accentColor: "#06b6d4",
