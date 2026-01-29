@@ -9,12 +9,18 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './app/__root'
+import { Route as StudioRouteImport } from './app/studio'
 import { Route as SettingsRouteImport } from './app/settings'
 import { Route as LeaderboardRouteImport } from './app/leaderboard'
 import { Route as DashboardRouteImport } from './app/dashboard'
-import { Route as CreateRouteImport } from './app/create'
 import { Route as IndexRouteImport } from './app/index'
+import { Route as BountyBountyIdRouteImport } from './app/bounty/$bountyId'
 
+const StudioRoute = StudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -30,57 +36,87 @@ const DashboardRoute = DashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CreateRoute = CreateRouteImport.update({
-  id: '/create',
-  path: '/create',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BountyBountyIdRoute = BountyBountyIdRouteImport.update({
+  id: '/bounty/$bountyId',
+  path: '/bounty/$bountyId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/create': typeof CreateRoute
   '/dashboard': typeof DashboardRoute
   '/leaderboard': typeof LeaderboardRoute
   '/settings': typeof SettingsRoute
+  '/studio': typeof StudioRoute
+  '/bounty/$bountyId': typeof BountyBountyIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/create': typeof CreateRoute
   '/dashboard': typeof DashboardRoute
   '/leaderboard': typeof LeaderboardRoute
   '/settings': typeof SettingsRoute
+  '/studio': typeof StudioRoute
+  '/bounty/$bountyId': typeof BountyBountyIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/create': typeof CreateRoute
   '/dashboard': typeof DashboardRoute
   '/leaderboard': typeof LeaderboardRoute
   '/settings': typeof SettingsRoute
+  '/studio': typeof StudioRoute
+  '/bounty/$bountyId': typeof BountyBountyIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/create' | '/dashboard' | '/leaderboard' | '/settings'
+  fullPaths:
+    | '/'
+    | '/dashboard'
+    | '/leaderboard'
+    | '/settings'
+    | '/studio'
+    | '/bounty/$bountyId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/create' | '/dashboard' | '/leaderboard' | '/settings'
-  id: '__root__' | '/' | '/create' | '/dashboard' | '/leaderboard' | '/settings'
+  to:
+    | '/'
+    | '/dashboard'
+    | '/leaderboard'
+    | '/settings'
+    | '/studio'
+    | '/bounty/$bountyId'
+  id:
+    | '__root__'
+    | '/'
+    | '/dashboard'
+    | '/leaderboard'
+    | '/settings'
+    | '/studio'
+    | '/bounty/$bountyId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  CreateRoute: typeof CreateRoute
   DashboardRoute: typeof DashboardRoute
   LeaderboardRoute: typeof LeaderboardRoute
   SettingsRoute: typeof SettingsRoute
+  StudioRoute: typeof StudioRoute
+  BountyBountyIdRoute: typeof BountyBountyIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -102,13 +138,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/create': {
-      id: '/create'
-      path: '/create'
-      fullPath: '/create'
-      preLoaderRoute: typeof CreateRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/': {
       id: '/'
       path: '/'
@@ -116,15 +145,23 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/bounty/$bountyId': {
+      id: '/bounty/$bountyId'
+      path: '/bounty/$bountyId'
+      fullPath: '/bounty/$bountyId'
+      preLoaderRoute: typeof BountyBountyIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  CreateRoute: CreateRoute,
   DashboardRoute: DashboardRoute,
   LeaderboardRoute: LeaderboardRoute,
   SettingsRoute: SettingsRoute,
+  StudioRoute: StudioRoute,
+  BountyBountyIdRoute: BountyBountyIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
