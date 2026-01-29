@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/avatar";
 import { Bell, Trash2, LogOut, User } from "lucide-react";
 import { useState } from "react";
 import { useLogout } from "@/hooks";
+import { BottomNav } from "@/components/bottom-nav";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
@@ -162,6 +163,8 @@ function SettingsPage() {
         <LogOut className="w-4 h-4" />
         Logout
       </Button>
+
+      <BottomNav />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/card";
 import { Trophy, Users, Zap } from "lucide-react";
+import { BottomNav } from "@/components/bottom-nav";
 
 export const Route = createFileRoute("/leaderboard")({
   component: LeaderboardPage,
@@ -62,6 +63,8 @@ function LeaderboardPage() {
           </Card>
         </div>
       </div>
+
+      <BottomNav />
     </div>
   );
 }
