@@ -3,19 +3,16 @@ import { usePrivy } from "@privy-io/react-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/card";
 import { Button } from "@/components/button";
 import { Activity, DollarSign, Target, TrendingUp, Sparkles, Rocket } from "lucide-react";
+import { useLogout } from "@/hooks";
 
 export const Route = createFileRoute("/dashboard")({
   component: DashboardPage,
 });
 
 function DashboardPage() {
-  const { user, logout } = usePrivy();
+  const { user } = usePrivy();
   const navigate = useNavigate();
-
-  const handleLogout = async () => {
-    await logout();
-    navigate({ to: "/" });
-  };
+  const logout = useLogout();
 
   return (
     <div className="min-h-screen p-4 pb-20">
@@ -24,7 +21,7 @@ function DashboardPage() {
         <div className="flex items-center justify-between mb-2">
           <h1 className="text-2xl font-serif font-light text-white">Dashboard</h1>
           <Button
-            onClick={handleLogout}
+            onClick={logout}
             variant="ghost"
             size="sm"
             className="text-slate-400 hover:text-white"
