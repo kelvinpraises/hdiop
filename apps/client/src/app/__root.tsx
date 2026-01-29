@@ -1,7 +1,7 @@
 import { createRootRoute, Outlet } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import RootProvider from "@/providers";
-import { Toaster } from "@/components/atoms/sonner";
+import { Toaster } from "@/components/sonner";
 import "@/styles/globals.css";
 
 export const Route = createRootRoute({
