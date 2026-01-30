@@ -8,8 +8,8 @@ import { DB } from "@/infrastructure/database/schema";
 dotenv.config();
 
 const client = createClient({
-  url: process.env.TURSO_DB_URL || "",
-  authToken: process.env.TURSO_DB_TOKEN || "",
+  url: process.env.TURSO_APP_DB_URL || "",
+  authToken: process.env.TURSO_APP_DB_TOKEN || "",
 });
 
 const dialect = new LibsqlDialect({
