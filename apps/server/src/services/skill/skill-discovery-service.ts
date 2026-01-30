@@ -1,14 +1,10 @@
 import { createHash } from "crypto";
 import { promises as fs } from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { sql, type Insertable } from "kysely";
+import path from "path";
 
 import type { SkillRegistryTable } from "@/infrastructure/database/schema";
 import { db } from "@/infrastructure/database/turso-connection";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 interface AGXManifest {
   name: string;
