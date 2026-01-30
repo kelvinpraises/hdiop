@@ -1,4 +1,4 @@
-import { SandboxedJob } from "bullmq";
+import { Job } from "bullmq";
 
 import { neuralAgent } from "@/interfaces/neural";
 import { farcasterService } from "@/services/system/farcaster-service";
@@ -17,7 +17,7 @@ interface MentionJobData {
  * Mention Processor
  * Handles Farcaster mentions via socialAgent
  */
-module.exports = async (job: SandboxedJob<MentionJobData>) => {
+export async function processMention(job: Job<MentionJobData>) {
   const { castHash, authorFid, text, parentHash, parentUrl, rootParentUrl, threadHash } = job.data;
 
   console.log(`[mention] Processing mention from FID ${authorFid}`);
@@ -60,4 +60,4 @@ module.exports = async (job: SandboxedJob<MentionJobData>) => {
     await job.log(`Mention processing failed: ${errorMessage}`);
     throw error;
   }
-};
+}

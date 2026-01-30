@@ -1,14 +1,11 @@
 import { Worker } from "bullmq";
-import path from "path";
 
 import { scheduledEventsQueue } from "@/infrastructure/queue/config";
+import { processScheduledEvent } from "./processor";
 
-const processorPath = path.join(__dirname, "processor.js");
-
-const worker = new Worker("scheduled-events", processorPath, {
+const worker = new Worker("scheduled-events", processScheduledEvent, {
   connection: scheduledEventsQueue.opts.connection,
   concurrency: 5, // Max 5 events processing simultaneously
-  useWorkerThreads: true,
 });
 
 worker.on("completed", (job) => {

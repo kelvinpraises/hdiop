@@ -1,4 +1,4 @@
-import { SandboxedJob } from "bullmq";
+import { Job } from "bullmq";
 
 import { neuralAgent } from "@/interfaces/neural";
 import type { ScheduledEvent } from "@/types/scheduled-event";
@@ -7,7 +7,7 @@ import type { ScheduledEvent } from "@/types/scheduled-event";
  * Scheduled Events Processor
  * Routes events to appropriate handlers
  */
-module.exports = async (job: SandboxedJob<ScheduledEvent>) => {
+export async function processScheduledEvent(job: Job<ScheduledEvent>) {
   const event: ScheduledEvent = job.data;
 
   console.log(
@@ -59,4 +59,4 @@ module.exports = async (job: SandboxedJob<ScheduledEvent>) => {
     await job.log(`Processing failed: ${errorMessage}`);
     throw error;
   }
-};
+}

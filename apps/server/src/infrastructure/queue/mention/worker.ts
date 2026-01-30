@@ -1,14 +1,11 @@
 import { Worker } from "bullmq";
-import path from "path";
 
 import { mentionQueue } from "@/infrastructure/queue/config";
+import { processMention } from "./processor";
 
-const processorPath = path.join(__dirname, "processor.js");
-
-const worker = new Worker("mention-queue", processorPath, {
+const worker = new Worker("mention-queue", processMention, {
   connection: mentionQueue.opts.connection,
   concurrency: 5, // Handle multiple mentions simultaneously
-  useWorkerThreads: true,
 });
 
 worker.on("completed", (job) => {
