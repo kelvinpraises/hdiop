@@ -9,7 +9,7 @@ import { isIsolatedStoragePermission } from "@/utils/permissions";
 
 const SkillProviderSchema = z.object({
   id: z.string().min(1),
-  source: z.url(),
+  source: z.string().min(1), // Now contains code, not URL
   type: z.enum(["module", "script"]),
   permissions: z.array(z.string()),
 });
@@ -47,15 +47,19 @@ async function generateCapnp({
   port,
   provider,
   portfolioId,
+  bountyActionId,
   rpcUrl,
 }: {
   port: number;
   provider: SkillProvider;
   portfolioId: number;
+  bountyActionId: number | null;
   rpcUrl: string;
 }) {
   const validatedProvider = SkillProviderSchema.parse(provider);
-  const workerSource = await ky.get(validatedProvider.source).text();
+  
+  // Source is now the actual code, not a URL
+  const workerSource = validatedProvider.source;
   const escapedWorkerSource = JSON.stringify(workerSource).slice(1, -1);
 
   const workerConfig =
@@ -66,6 +70,9 @@ async function generateCapnp({
   // Generate bindings based on provider permissions
   const bindings: string[] = [];
   const addedBindings = new Set<string>();
+
+  // Check for log::attach permission
+  const hasLogPermission = validatedProvider.permissions.includes("log::attach");
 
   // Determine storage scope from permissions
   const isolatedStoragePerm = validatedProvider.permissions.find(
@@ -95,13 +102,35 @@ async function generateCapnp({
     addedBindings.add("storage");
   }
 
+  // Log binding (if log::attach permission exists)
+  if (hasLogPermission && !addedBindings.has("log")) {
+    const innerBindings: string[] = [
+      `( name = "portfolioId", text = "${portfolioId}") `,
+      `( name = "bountyActionId", text = "${bountyActionId ?? ''}") `,
+      `( name = "apiBaseUrl", text = "${rpcUrl}") `,
+    ];
+
+    bindings.push(`
+    (
+      name = "log",
+      wrapped = (
+        moduleName = "agentix:log-binding",
+        innerBindings = [
+          ${innerBindings.join(",\n          ")}
+        ]
+      )
+    )`);
+    addedBindings.add("log");
+  }
+
   const bindingsStr = bindings.length > 0 ? bindings.join(",") : "";
 
   // Bundle all extension files with esbuild
   // -impl files: bundle dependencies (capnweb)
-  // -binding files: strip TypeScript but don't bundle agentix-internal imports
   const storageImplContent = bundleExtensionFile("storage-impl.ts", true);
   const storageBindingContent = bundleExtensionFile("storage-binding.ts", false);
+  const logImplContent = bundleExtensionFile("log-impl.ts", true);
+  const logBindingContent = bundleExtensionFile("log-binding.ts", false);
 
   const capnp = `using Workerd = import "/workerd/workerd.capnp";
 
@@ -114,7 +143,9 @@ const config :Workerd.Config = (
 const agentixExtension :Workerd.Extension = (
   modules = [
     ( name = "agentix-internal:storage-impl", esModule = "${storageImplContent}", internal = true ),
-    ( name = "agentix:storage-binding", esModule = "${storageBindingContent}", internal = true )
+    ( name = "agentix:storage-binding", esModule = "${storageBindingContent}", internal = true ),
+    ( name = "agentix-internal:log-impl", esModule = "${logImplContent}", internal = true ),
+    ( name = "agentix:log-binding", esModule = "${logBindingContent}", internal = true )
   ]
 );
 

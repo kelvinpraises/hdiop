@@ -2,11 +2,15 @@ import { spawn } from "child_process";
 import { promises as fs } from "fs";
 import { getRandomPort } from "get-port-please";
 import path from "path";
+import { fileURLToPath } from "url";
 
 import { db } from "@/infrastructure/database/turso-connection";
 import { ManagedProcess, SkillConfig } from "@/types/skill";
 import { createConfigHash } from "@/utils/skill";
 import generateCapnp from "@/services/skill/workerd-capnp-generator";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const activeProcesses = new Map<string, ManagedProcess>();
 
@@ -14,7 +18,8 @@ export const skillService = {
   async getOrServeSkill(
     portfolioId: number,
     providerId: string,
-    config: SkillConfig
+    config: SkillConfig,
+    bountyActionId?: number
   ) {
     const hash = createConfigHash(providerId, config);
 
@@ -37,11 +42,30 @@ export const skillService = {
       throw new Error(`[skill-service] Provider '${providerId}' not found in registry.`);
     }
 
+    // Resolve logic source (file:// for local, https:// for remote)
+    let workerSource: string;
+    const logicPath = registryEntry.logic_path;
+
+    if (logicPath.startsWith("file://")) {
+      // Local file - read from filesystem
+      const filePath = logicPath.replace("file://", "");
+      workerSource = await fs.readFile(filePath, "utf-8");
+      console.log(`[skill-service] Loaded local skill from: ${filePath}`);
+    } else {
+      // Remote URL - fetch
+      const response = await fetch(logicPath);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch skill logic: ${response.status}`);
+      }
+      workerSource = await response.text();
+      console.log(`[skill-service] Fetched remote skill from: ${logicPath}`);
+    }
+
     // Transform database row to SkillProvider format
     const provider = {
       id: registryEntry.id,
-      source: registryEntry.logic_path,
-      type: "module" as const, // Default to module for now
+      source: workerSource, // Now contains the actual code, not URL
+      type: "module" as const,
       permissions: registryEntry.agx_manifest?.permissions || [],
     };
 
@@ -55,6 +79,7 @@ export const skillService = {
         port,
         provider,
         portfolioId,
+        bountyActionId: bountyActionId ?? null,
         rpcUrl: "http://localhost:4848/rpc",
       });
       await fs.mkdir(tempDir, { recursive: true });

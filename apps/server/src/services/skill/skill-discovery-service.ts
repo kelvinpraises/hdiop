@@ -1,8 +1,14 @@
 import { createHash } from "crypto";
+import { promises as fs } from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 import { sql, type Insertable } from "kysely";
 
 import type { SkillRegistryTable } from "@/infrastructure/database/schema";
 import { db } from "@/infrastructure/database/turso-connection";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 interface AGXManifest {
   name: string;
@@ -39,8 +45,12 @@ interface DiscoveryResult {
 export class SkillDiscoveryService {
   private readonly GITHUB_REPO_URL: string;
   private readonly GITHUB_RAW_BASE: string;
+  private readonly LOCAL_SKILLS_PATH: string;
+  private readonly isDevMode: boolean;
 
   constructor() {
+    this.isDevMode = process.env.NODE_ENV === "development" || process.env.SKILLS_MODE === "local";
+    
     this.GITHUB_REPO_URL =
       process.env.SKILLS_REPO_URL ||
       "https://api.github.com/repos/kelvinpraises/hdiop-skills/contents";
@@ -48,12 +58,133 @@ export class SkillDiscoveryService {
     this.GITHUB_RAW_BASE =
       process.env.SKILLS_RAW_BASE ||
       "https://raw.githubusercontent.com/kelvinpraises/hdiop-skills/main";
+
+    // Path to local skills folder (apps/skills)
+    this.LOCAL_SKILLS_PATH = path.resolve(__dirname, "../../../skills");
   }
 
   /**
-   * Discover skills from the GitHub repository
+   * Discover skills from GitHub or local filesystem
    */
   async discoverSkills(): Promise<DiscoveryResult> {
+    if (this.isDevMode) {
+      console.log("[skill-discovery] Running in DEV mode - scanning local skills");
+      return this.discoverLocalSkills();
+    } else {
+      console.log("[skill-discovery] Running in PROD mode - scanning GitHub");
+      return this.discoverGitHubSkills();
+    }
+  }
+
+  /**
+   * Discover skills from local filesystem (dev mode)
+   */
+  private async discoverLocalSkills(): Promise<DiscoveryResult> {
+    const result: DiscoveryResult = {
+      discovered: 0,
+      updated: [],
+      new: [],
+      errors: [],
+    };
+
+    try {
+      // Check if skills directory exists
+      try {
+        await fs.access(this.LOCAL_SKILLS_PATH);
+      } catch {
+        console.log(`[skill-discovery] Skills directory not found: ${this.LOCAL_SKILLS_PATH}`);
+        return result;
+      }
+
+      // Read all folders in apps/skills
+      const entries = await fs.readdir(this.LOCAL_SKILLS_PATH, { withFileTypes: true });
+      const skillFolders = entries.filter(
+        (entry) => entry.isDirectory() && !entry.name.startsWith(".")
+      );
+
+      console.log(`[skill-discovery] Found ${skillFolders.length} potential skill folders`);
+
+      // Process each folder
+      for (const folder of skillFolders) {
+        try {
+          const discovered = await this.processLocalSkillFolder(folder.name);
+
+          if (discovered) {
+            result.discovered++;
+
+            // Compute content hash and upsert
+            const registryId = this.computeContentHash(discovered.agx_manifest);
+            const inserted = await this.upsertSkillRegistry(registryId, discovered);
+
+            if (inserted) {
+              result.new.push(registryId);
+            } else {
+              result.updated.push(registryId);
+            }
+          }
+        } catch (error) {
+          result.errors.push({
+            folder: folder.name,
+            error: error instanceof Error ? error.message : "Unknown error",
+          });
+          console.error(`[skill-discovery] Error processing folder ${folder.name}:`, error);
+        }
+      }
+
+      console.log("[skill-discovery] Local discovery completed:", result);
+      return result;
+    } catch (error) {
+      console.error("[skill-discovery] Local discovery failed:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Process a local skill folder
+   */
+  private async processLocalSkillFolder(folderName: string): Promise<DiscoveredSkill | null> {
+    const skillPath = path.join(this.LOCAL_SKILLS_PATH, folderName);
+    const agxJsonPath = path.join(skillPath, "agx.json");
+
+    // Check if agx.json exists
+    try {
+      await fs.access(agxJsonPath);
+    } catch {
+      console.log(`[skill-discovery] Skipping ${folderName}: No agx.json found`);
+      return null;
+    }
+
+    // Read and parse agx.json
+    const agxContent = await fs.readFile(agxJsonPath, "utf-8");
+    const agxManifest = JSON.parse(agxContent) as AGXManifest;
+
+    // Validate manifest
+    this.validateManifest(agxManifest, folderName);
+
+    // Resolve logic path (relative to skill folder)
+    const logicPath = path.join(skillPath, agxManifest.logic);
+    
+    // Check if logic file exists
+    try {
+      await fs.access(logicPath);
+    } catch {
+      throw new Error(`Logic file not found: ${agxManifest.logic}`);
+    }
+
+    // Convert to file:// URL for local access
+    const logicUrl = `file://${logicPath}`;
+
+    return {
+      agx_manifest: { ...agxManifest, logic: logicUrl },
+      folder_name: folderName,
+      source_url: `local://${skillPath}`,
+    };
+  }
+
+  /**
+   * Discover skills from GitHub repository (prod mode)
+   */
+  private async discoverGitHubSkills(): Promise<DiscoveryResult> {
     const result: DiscoveryResult = {
       discovered: 0,
       updated: [],
@@ -92,7 +223,7 @@ export class SkillDiscoveryService {
       // Process each folder
       for (const folder of skillFolders) {
         try {
-          const discovered = await this.processSkillFolder(folder.name, folder.path);
+          const discovered = await this.processGitHubSkillFolder(folder.name, folder.path);
 
           if (discovered) {
             result.discovered++;
@@ -125,14 +256,14 @@ export class SkillDiscoveryService {
   }
 
   /**
-   * Process a single skill folder
+   * Process a GitHub skill folder
    */
-  private async processSkillFolder(
+  private async processGitHubSkillFolder(
     folderName: string,
     folderPath: string
   ): Promise<DiscoveredSkill | null> {
-    // Fetch AGX.json from the folder
-    const agxJsonUrl = `${this.GITHUB_RAW_BASE}/${folderPath}/AGX.json`;
+    // Fetch agx.json from the folder (lowercase)
+    const agxJsonUrl = `${this.GITHUB_RAW_BASE}/${folderPath}/agx.json`;
 
     const response = await fetch(agxJsonUrl, {
       headers: {
@@ -144,10 +275,10 @@ export class SkillDiscoveryService {
 
     if (!response.ok) {
       if (response.status === 404) {
-        console.log(`Skipping ${folderName}: No AGX.json found`);
+        console.log(`Skipping ${folderName}: No agx.json found`);
         return null;
       }
-      throw new Error(`Failed to fetch AGX.json: ${response.status}`);
+      throw new Error(`Failed to fetch agx.json: ${response.status}`);
     }
 
     const agxManifest = (await response.json()) as AGXManifest;
@@ -155,22 +286,25 @@ export class SkillDiscoveryService {
     // Validate manifest
     this.validateManifest(agxManifest, folderName);
 
+    // Convert logic path to full URL
+    const logicUrl = `${this.GITHUB_RAW_BASE}/${folderPath}/${agxManifest.logic}`;
+
     return {
-      agx_manifest: agxManifest,
+      agx_manifest: { ...agxManifest, logic: logicUrl },
       folder_name: folderName,
       source_url: `${this.GITHUB_REPO_URL}/../blob/main/${folderPath}`,
     };
   }
 
   /**
-   * Validate AGX.json manifest structure
+   * Validate agx.json manifest structure
    */
   private validateManifest(manifest: AGXManifest, folderName: string): void {
     const required = ["name", "version", "description", "author", "logic"];
 
     for (const field of required) {
       if (!(field in manifest)) {
-        throw new Error(`Missing required field '${field}' in ${folderName}/AGX.json`);
+        throw new Error(`Missing required field '${field}' in ${folderName}/agx.json`);
       }
     }
   }
