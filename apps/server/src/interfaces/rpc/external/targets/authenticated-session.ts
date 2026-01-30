@@ -206,6 +206,17 @@ export class AuthenticatedSession extends RpcTarget {
     return { success: interrupted };
   }
 
+  async requestBountyCreation(params: { prompt: string }): Promise<{ bountyActionId: number }> {
+    // Create bounty with user prompt
+    const bountyActionId = await neuralAgent.createBounty(this.portfolioId, params.prompt);
+
+    if (bountyActionId <= 0) {
+      throw new Error("Failed to create bounty - check budget limits or policy configuration");
+    }
+
+    return { bountyActionId };
+  }
+
   // ===== Audit Methods =====
 
   async getAuditLogs(params: {

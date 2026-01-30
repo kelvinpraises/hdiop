@@ -23,9 +23,9 @@ export const mastra = new Mastra({
 
 export const neuralAgent = {
   /**
-   * TRIGGER: bounty-cycler cron
+   * TRIGGER: bounty-cycler cron OR user request
    */
-  async createBounty(portfolioId: number): Promise<number> {
+  async createBounty(portfolioId: number, userPrompt?: string): Promise<number> {
     // 1. Check budget limits
     const canCreate = await bountyActionService.canCreateBounty(portfolioId);
     if (!canCreate) {
@@ -45,7 +45,7 @@ export const neuralAgent = {
     // 4. Serve skills from creation_phase
     const skillIds = policy.creation_phase.skills;
     const skillPorts = await Promise.all(
-      skillIds.map((skillId) => skillService.getOrServeSkill(portfolioId, skillId, {})),
+      skillIds.map((skillId) => skillService.getOrServeSkill(portfolioId, skillId, {}, bountyActionId)),
     );
 
     // 5. Create MCP client with skills
@@ -70,6 +70,7 @@ export const neuralAgent = {
     const systemPrompt = `
 ${policy.creation_phase.prompt}
 
+${userPrompt ? `USER REQUEST: ${userPrompt}\n` : ""}
 CONTEXT:
 - Portfolio ID: ${portfolioId}
 - Bounty Action ID: ${bountyActionId}
@@ -133,7 +134,7 @@ Create a bounty that aligns with the policy above.
     const skillIds = [...policy.evaluation_phase.skills, ...policy.decision_phase.skills];
     const skillPorts = await Promise.all(
       skillIds.map((skillId) =>
-        skillService.getOrServeSkill(bounty.portfolio_id, skillId, {}),
+        skillService.getOrServeSkill(bounty.portfolio_id, skillId, {}, bountyActionId),
       ),
     );
 
@@ -351,7 +352,7 @@ User mentioned you in a cast. Respond appropriately based on the full conversati
     }
 
     const skillPorts = await Promise.all(
-      skillIds.map((skillId) => skillService.getOrServeSkill(portfolioId, skillId, {})),
+      skillIds.map((skillId) => skillService.getOrServeSkill(portfolioId, skillId, {}, bountyActionId)),
     );
 
     const mcpServers = Object.fromEntries(
