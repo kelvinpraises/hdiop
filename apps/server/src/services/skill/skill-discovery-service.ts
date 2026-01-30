@@ -11,12 +11,24 @@ interface AGXManifest {
   version: string;
   description: string;
   author: string;
+  icon?: string;
   logic: string;
+  ui?: {
+    entry: string;
+    supports_iframe?: boolean;
+    responsive?: boolean;
+    dimensions?: string;
+  };
+  permissions?: string[];
+  features?: string[];
   storage_schema?: Record<string, any>;
   api_endpoints?: Record<string, string>;
-  features?: string[];
-  permissions?: string[];
-  created_at?: string;
+  metadata?: {
+    created_at?: string;
+    last_updated?: string;
+    status?: string;
+    [key: string]: any;
+  };
 }
 
 interface DiscoveredSkill {
@@ -58,8 +70,8 @@ export class SkillDiscoveryService {
     // Path to local skills folder (apps/skills)
     // Go up from apps/server to workspace root, then to apps/skills
     const serverDir = process.cwd(); // apps/server
-    const workspaceRoot = path.resolve(serverDir, ".."); // workspace root
-    this.LOCAL_SKILLS_PATH = path.join(workspaceRoot, "skills");
+    const workspaceRoot = path.resolve(serverDir, ".."); // workspace root (one level up from apps/server)
+    this.LOCAL_SKILLS_PATH = path.join(workspaceRoot, "apps", "skills");
   }
 
   /**

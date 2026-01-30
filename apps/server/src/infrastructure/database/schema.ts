@@ -113,11 +113,28 @@ export interface AuditLogsTable {
 
 // AGX manifest structure
 export interface AgxManifest {
+  name: string;
+  version: string;
   description: string;
+  author: string;
+  icon?: string;
+  logic: string; // Path to worker script
+  ui?: {
+    entry: string;
+    supports_iframe?: boolean;
+    responsive?: boolean;
+    dimensions?: string;
+  };
+  permissions?: string[]; // e.g., ["storage::isolated"]
+  features?: string[];
   storage_schema?: Record<string, any>;
   api_endpoints?: Record<string, string>;
-  features?: string[];
-  permissions?: string[]; // e.g., ["storage::isolated"]
+  metadata?: {
+    created_at?: string;
+    last_updated?: string;
+    status?: string;
+    [key: string]: any;
+  };
 }
 
 // Skill registry - Global catalog of discovered skills
