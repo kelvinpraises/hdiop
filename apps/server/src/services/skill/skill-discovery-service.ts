@@ -60,7 +60,10 @@ export class SkillDiscoveryService {
       "https://raw.githubusercontent.com/kelvinpraises/hdiop-skills/main";
 
     // Path to local skills folder (apps/skills)
-    this.LOCAL_SKILLS_PATH = path.resolve(__dirname, "../../../skills");
+    // Go up from apps/server to workspace root, then to apps/skills
+    const serverDir = process.cwd(); // apps/server
+    const workspaceRoot = path.resolve(serverDir, ".."); // workspace root
+    this.LOCAL_SKILLS_PATH = path.join(workspaceRoot, "skills");
   }
 
   /**
