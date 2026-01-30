@@ -4,6 +4,7 @@ import { Router } from "express";
 
 import { localhostOnly } from "@/interfaces/rpc/internal/middleware/localhost-only";
 import { StorageTarget } from "@/interfaces/rpc/internal/targets/storage-target";
+import { LogTarget } from "@/interfaces/rpc/internal/targets/log-target";
 
 async function internalRpcHandler(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -14,6 +15,9 @@ async function internalRpcHandler(request: Request): Promise<Response> {
   switch (true) {
     case pathname.endsWith("/storage"):
       target = new StorageTarget();
+      break;
+    case pathname.endsWith("/log"):
+      target = new LogTarget();
       break;
     default:
       return new Response(JSON.stringify({ error: "Unknown RPC target" }), {
@@ -45,5 +49,6 @@ const router = Router();
 router.use(localhostOnly);
 
 router.post("/storage", rpcAdapter);
+router.post("/log", rpcAdapter);
 
 export default router;

@@ -101,7 +101,7 @@ export async function up(db: Kysely<DB>): Promise<void> {
       col
         .notNull()
         .check(
-          sql`type IN ('BOUNTY_CREATED', 'SKILL_ATTACHED', 'BOUNTY_POSTED', 'SUBMISSION_RECEIVED', 'AI_EVALUATION', 'WINNER_SELECTED', 'PAYMENT_SENT', 'USER_FEEDBACK', 'AI_THOUGHT', 'BOUNTY_EXPIRED', 'BOUNTY_CANCELLED')`,
+          sql`type IN ('BOUNTY_CREATED', 'SKILL_ATTACHED', 'BOUNTY_POSTED', 'SUBMISSION_RECEIVED', 'AI_EVALUATION', 'WINNER_SELECTED', 'PAYMENT_SENT', 'USER_FEEDBACK', 'AI_THOUGHT', 'SKILL_UI_ATTACHMENT', 'BOUNTY_EXPIRED', 'BOUNTY_CANCELLED')`,
         ),
     )
     .addColumn("content", "text", (col) => col.notNull()) // JSON

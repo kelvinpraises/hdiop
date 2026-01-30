@@ -95,6 +95,7 @@ export type AuditLogType =
   | "PAYMENT_SENT"
   | "USER_FEEDBACK"
   | "AI_THOUGHT"
+  | "SKILL_UI_ATTACHMENT"
   | "BOUNTY_EXPIRED"
   | "BOUNTY_CANCELLED";
 
