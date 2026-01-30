@@ -68,10 +68,10 @@ export class SkillDiscoveryService {
       "https://raw.githubusercontent.com/kelvinpraises/hdiop-skills/main";
 
     // Path to local skills folder (apps/skills)
-    // Go up from apps/server to workspace root, then to apps/skills
+    // Go up from apps/server to workspace root, then to skills
     const serverDir = process.cwd(); // apps/server
-    const workspaceRoot = path.resolve(serverDir, ".."); // workspace root (one level up from apps/server)
-    this.LOCAL_SKILLS_PATH = path.join(workspaceRoot, "apps", "skills");
+    const workspaceRoot = path.resolve(serverDir, ".."); // apps (one level up from apps/server)
+    this.LOCAL_SKILLS_PATH = path.join(workspaceRoot, "skills");
   }
 
   /**
@@ -98,7 +98,7 @@ export class SkillDiscoveryService {
       errors: [],
     };
 
-    try {
+    try {      
       // Check if skills directory exists
       try {
         await fs.access(this.LOCAL_SKILLS_PATH);
@@ -369,14 +369,7 @@ export class SkillDiscoveryService {
       provider_id: providerId,
       author: agx_manifest.author,
       logic_path: agx_manifest.logic,
-      agx_manifest: JSON.stringify({
-        description: agx_manifest.description,
-        storage_schema: agx_manifest.storage_schema,
-        api_endpoints: agx_manifest.api_endpoints,
-        features: agx_manifest.features,
-        permissions: agx_manifest.permissions,
-        created_at: agx_manifest.created_at,
-      }),
+      agx_manifest: JSON.stringify(agx_manifest),
       source_url,
       last_validated_at: new Date() as any,
     };
