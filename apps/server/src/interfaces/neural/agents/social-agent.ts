@@ -8,8 +8,8 @@ import { allTools } from "@/interfaces/neural/tools";
 const memory = new Memory({
   storage: new LibSQLStore({
     id: "social-memory",
-    url: process.env.TURSO_DB_URL || "file:mastra.db",
-    authToken: process.env.TURSO_DB_TOKEN,
+    url: process.env.TURSO_AI_MEMORY_DB_URL || "file:mastra.db",
+    authToken: process.env.TURSO_AI_MEMORY_DB_TOKEN,
   }),
 });
 
