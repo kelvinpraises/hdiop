@@ -55,21 +55,21 @@ export function getChain(chainName: string): Chain {
 }
 
 function createPrivyClient(): PrivyClient {
-  if (!process.env.PAID || !process.env.PAS) {
+  if (!process.env.PRIVY_APP_ID || !process.env.PRIVY_SECRET) {
     throw new Error("Privy credentials not found in environment variables");
   }
 
-  return new PrivyClient(process.env.PAID, process.env.PAS);
+  return new PrivyClient(process.env.PRIVY_APP_ID, process.env.PRIVY_SECRET);
 }
 
 function getAuthConfig() {
-  if (!process.env.GENT9 || !process.env.KQID) {
+  if (!process.env.POIHDLY_WALLET_AUTH || !process.env.POIHDLY_WALLET_AUTH_ID) {
     throw new Error("Privy auth config not found in environment variables");
   }
 
   return {
-    authKeyId: process.env.GENT9,
-    keyQuorumId: process.env.KQID,
+    authKeyId: process.env.POIHDLY_WALLET_AUTH,
+    keyQuorumId: process.env.POIHDLY_WALLET_AUTH_ID,
   };
 }
 
