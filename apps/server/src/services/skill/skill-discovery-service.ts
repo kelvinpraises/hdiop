@@ -370,6 +370,7 @@ export class SkillDiscoveryService {
         created_at: agx_manifest.created_at,
       }),
       source_url,
+      last_validated_at: new Date() as any,
     };
 
     if (existing) {
