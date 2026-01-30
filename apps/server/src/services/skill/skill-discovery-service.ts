@@ -374,11 +374,12 @@ export class SkillDiscoveryService {
     };
 
     if (existing) {
-      // Update existing entry
+      // Update existing entry - exclude auto-generated fields
+      const { created_at, updated_at, ...updateData } = registryData;
       await db
         .updateTable("skill_registry")
         .set({
-          ...registryData,
+          ...updateData,
           last_validated_at: sql`CURRENT_TIMESTAMP`,
         })
         .where("id", "=", registryId)
