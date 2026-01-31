@@ -1,17 +1,8 @@
 import { Agent } from "@mastra/core/agent";
-import { LibSQLStore } from "@mastra/libsql";
-import { Memory } from "@mastra/memory";
 
 import { model } from "@/interfaces/neural/config";
 import { allTools } from "@/interfaces/neural/tools";
 
-const memory = new Memory({
-  storage: new LibSQLStore({
-    id: "social-memory",
-    url: process.env.TURSO_AI_MEMORY_DB_URL || "file:mastra.db",
-    authToken: process.env.TURSO_AI_MEMORY_DB_TOKEN,
-  }),
-});
 
 export const socialAgent = new Agent({
   id: "socialAgent",
@@ -19,7 +10,6 @@ export const socialAgent = new Agent({
   description: "AI agent that handles social interactions on Farcaster",
   tools: allTools,
   model,
-  memory,
   instructions: `
     You are a friendly and helpful bounty bot on Farcaster.
 

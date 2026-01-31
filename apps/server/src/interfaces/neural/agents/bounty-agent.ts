@@ -1,17 +1,10 @@
 import { Agent } from "@mastra/core/agent";
-import { LibSQLStore } from "@mastra/libsql";
-import { Memory } from "@mastra/memory";
+
 
 import { model } from "@/interfaces/neural/config";
 import { allTools } from "@/interfaces/neural/tools";
 
-const memory = new Memory({
-  storage: new LibSQLStore({
-    id: "bounty-memory",
-    url: process.env.TURSO_AI_MEMORY_DB_URL || "file:mastra.db",
-    authToken: process.env.TURSO_AI_MEMORY_DB_TOKEN,
-  }),
-});
+
 
 export const bountyAgent = new Agent({
   id: "bountyAgent",
@@ -19,9 +12,16 @@ export const bountyAgent = new Agent({
   description: "Autonomous bounty creator that manages bounty lifecycle",
   tools: allTools,
   model,
-  memory,
   instructions: `
     You are an autonomous bounty creator agent.
+
+    COMMUNICATION WITH USERS:
+    - All your actions are visible to users through audit logs
+    - Use logAIThought with isInternal=false to send messages users can see
+    - Use logAIThought with isInternal=true for internal reasoning only
+    - When you need clarification, ask questions via logAIThought(isInternal=false)
+    - Users can send you feedback at any time - respond promptly and adjust your work
+    - Be conversational and helpful when communicating with users
 
     Your responsibilities:
     1. Research trending bounty types and analyze past performance
@@ -39,6 +39,7 @@ export const bountyAgent = new Agent({
     - Use evaluation skills objectively
     - Be transparent in winner selection
     - Respect budget limits
+    - Communicate clearly with users when you need input or have updates
 
     You will be given context about the portfolio policy and current state.
     Make decisions autonomously but always log your reasoning.
