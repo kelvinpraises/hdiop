@@ -14,6 +14,7 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.31",
     "@ai-sdk/google": "^3.0.16",
     "@libsql/client": "^0.17.0",
     "@libsql/kysely-libsql": "^0.4.1",

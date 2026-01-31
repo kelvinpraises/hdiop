@@ -1,4 +1,4 @@
-import { google } from "@ai-sdk/google";
+import { anthropic } from '@ai-sdk/anthropic';
 
 // AI Model configuration
-export const model = google("gemini-2.0-flash-exp");
+export const model = anthropic("claude-haiku-4-5-20251001");
