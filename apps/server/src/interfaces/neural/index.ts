@@ -2,101 +2,134 @@ import { Mastra } from "@mastra/core";
 import { RequestContext } from "@mastra/core/request-context";
 import { PinoLogger } from "@mastra/loggers";
 import { MCPClient } from "@mastra/mcp";
+import { LibSQLStore } from "@mastra/libsql";
+import { Memory } from "@mastra/memory";
 
+import { db } from "@/infrastructure/database/turso-connection";
 import { bountyAgent } from "@/interfaces/neural/agents/bounty-agent";
 import { socialAgent } from "@/interfaces/neural/agents/social-agent";
+import {
+  buildCreationPrompt,
+  buildEvaluationPrompt,
+  buildUserFeedbackPrompt,
+  buildSocialMentionPrompt,
+  buildScheduledTaskPrompt,
+} from "@/interfaces/neural/prompts";
+import { buildContextInfo } from "@/interfaces/neural/prompts/social-mention";
 import { bountyActionService } from "@/services/bounty/bounty-action-service";
 import { skillService } from "@/services/skill/skill-service";
 import { poidhIntegrationService } from "@/services/system/poidh-integration-service";
 import type { ScheduledEvent } from "@/types/scheduled-event";
 
-// Track running agent executions for abort capability
 const runningBountyActions = new Map<number, AbortController>();
 
 export const mastra = new Mastra({
   agents: { bountyAgent, socialAgent },
+  memory: {
+    conversation: new Memory({
+      storage: new LibSQLStore({
+        id: "bounty-memory",
+        url: process.env.TURSO_AI_MEMORY_DB_URL || "file:mastra.db",
+        authToken: process.env.TURSO_AI_MEMORY_DB_TOKEN,
+      }),
+      options: {
+        lastMessages: 10,
+        workingMemory: {
+          enabled: true,
+          scope: "resource",
+          template: [
+            "# User Profile",
+            "- **Name**:",
+            "- **Location**:",
+            "- **Interests**:",
+            "- **Preferences**:",
+            "- **Long-term Goals**:",
+            "",
+          ].join("\n"),
+        },
+        generateTitle: true,
+      },
+    }),
+  },
   logger: new PinoLogger({
     name: "poidhly-bot",
     level: "info",
   }),
 });
 
-export const neuralAgent = {
-  /**
-   * TRIGGER: bounty-cycler cron OR user request
-   */
-  async createBounty(portfolioId: number, userPrompt?: string): Promise<number> {
-    // 1. Check budget limits
-    const canCreate = await bountyActionService.canCreateBounty(portfolioId);
-    if (!canCreate) {
-      console.log(
-        `[neural] Portfolio ${portfolioId} cannot create bounty (budget exceeded)`,
-      );
-      return -1;
-    }
+const getGoalForStatus = (status: string): string => {
+  const goals: Record<string, string> = {
+    DRAFTING:
+      "Draft a complete bounty and post it to poidh. Don't stop until the bounty is posted!",
+    MONITORING:
+      "Monitor for submissions and start evaluation when submissions are available.",
+    EVALUATING: "Evaluate all submissions using the evaluation skills and select a winner.",
+    WINNER_SELECTED: "Execute payment to the winner.",
+  };
+  return goals[status] || "Complete your current task for this bounty.";
+};
 
-    // 2. Load portfolio with policy
+export const neuralAgent = {
+  async createBounty(portfolioId: number, userPrompt?: string): Promise<number> {
     const portfolio = await bountyActionService.getPortfolioWithPolicy(portfolioId);
     const policy = portfolio.policy_json;
-
-    // 3. Create draft in DB
     const bountyActionId = await bountyActionService.createDraft(portfolioId);
-
-    // 4. Serve skills from creation_phase
     const skillIds = policy.creation_phase.skills;
+
     const skillPorts = await Promise.all(
-      skillIds.map((skillId) => skillService.getOrServeSkill(portfolioId, skillId, {}, bountyActionId)),
+      skillIds.map((skillId) =>
+        skillService.getOrServeSkill(portfolioId, skillId, {}, bountyActionId),
+      ),
     );
 
-    // 5. Create MCP client with skills
     const mcpServers = Object.fromEntries(
       skillIds.map((skillId, index) => [
-        skillId, // Namespace by provider_id
+        skillId,
         { url: new URL(`http://localhost:${skillPorts[index].port}/mcp`) },
       ]),
     );
     const skillsMCP = new MCPClient({ servers: mcpServers });
 
-    // 6. Setup request context
     const requestContext = new RequestContext();
     requestContext.set("bountyActionId", bountyActionId);
     requestContext.set("portfolioId", portfolioId);
 
-    // 7. Setup abort controller
     const abortController = new AbortController();
     runningBountyActions.set(bountyActionId, abortController);
 
-    // 8. Build system prompt
-    const systemPrompt = `
-${policy.creation_phase.prompt}
-
-${userPrompt ? `USER REQUEST: ${userPrompt}\n` : ""}
-CONTEXT:
-- Portfolio ID: ${portfolioId}
-- Bounty Action ID: ${bountyActionId}
-- Budget Limits: ${JSON.stringify(policy.budget_limits)}
-- Available Skills: ${skillIds.join(", ")}
-
-WORKFLOW:
-1. Use draftBountyProposal to iteratively create bounty (title, description, requirements, reward, deadline)
-2. Use viewBountyDraft to review current state
-3. Use skills (MCP tools) to gather information if needed
-4. When satisfied, use postBountyToPoidh to publish
-5. Use logAIThought to document your reasoning
-
-Create a bounty that aligns with the policy above.
-    `;
+    const systemPrompt = buildCreationPrompt({
+      policyPrompt: policy.creation_phase.prompt,
+      userPrompt,
+      portfolioId,
+      bountyActionId,
+      budgetLimits: policy.budget_limits,
+      skillIds,
+    });
 
     try {
       const agent = mastra.getAgent("bountyAgent");
-      await agent.generate(
-        [
-          { role: "system", content: systemPrompt },
+      const memory = mastra.getMemory("conversation");
+
+      await memory.saveMessages({
+        messages: [
           {
-            role: "user",
-            content: "Create a new bounty based on portfolio policy.",
+            id: "",
+            role: "system",
+            createdAt: new Date(),
+            threadId: "thread-1",
+            resourceId: "resource-1",
+            type: "v2",
+            content: {
+              format: 2,
+              content: systemPrompt,
+              parts: [],
+            },
           },
         ],
+      });
+
+      await agent.generate(
+        [{ role: "user", content: "Create a new bounty based on portfolio policy." }],
         {
           toolsets: await skillsMCP.listToolsets(),
           requestContext,
@@ -108,12 +141,9 @@ Create a bounty that aligns with the policy above.
         },
       );
 
-      console.log(`[neural] Bounty ${bountyActionId} created successfully`);
       return bountyActionId;
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        console.log(`[neural] Bounty creation ${bountyActionId} aborted`);
-      } else {
+      if (error instanceof Error && error.name !== "AbortError") {
         console.error(`[neural] Error creating bounty ${bountyActionId}:`, error);
       }
       return -1;
@@ -122,15 +152,11 @@ Create a bounty that aligns with the policy above.
     }
   },
 
-  /**
-   * TRIGGER: bounty-monitor queue
-   */
   async evaluateAndSelectWinner(bountyActionId: number): Promise<void> {
     const bounty = await bountyActionService.getBountyAction(bountyActionId);
     const portfolio = await bountyActionService.getPortfolioWithPolicy(bounty.portfolio_id);
     const policy = portfolio.policy_json;
 
-    // Serve skills from evaluation_phase + decision_phase
     const skillIds = [...policy.evaluation_phase.skills, ...policy.decision_phase.skills];
     const skillPorts = await Promise.all(
       skillIds.map((skillId) =>
@@ -153,25 +179,15 @@ Create a bounty that aligns with the policy above.
     const abortController = new AbortController();
     runningBountyActions.set(bountyActionId, abortController);
 
-    const systemPrompt = `
-${policy.evaluation_phase.prompt}
-
-${policy.decision_phase.prompt}
-
-CONTEXT:
-- Bounty: "${bounty.title}"
-- Requirements: ${bounty.requirements}
-- Reward: ${bounty.reward} ${bounty.reward_asset}
-- Available Skills: ${skillIds.join(", ")}
-
-WORKFLOW:
-1. Use getSubmissions to fetch all claims
-2. Use skills (MCP tools) to evaluate each submission
-3. Use logAIThought to document evaluation reasoning
-4. Use selectWinner to choose the best submission (this triggers payment on poidh)
-
-Evaluate submissions and select a winner based on the policy above.
-    `;
+    const systemPrompt = buildEvaluationPrompt({
+      evaluationPrompt: policy.evaluation_phase.prompt,
+      decisionPrompt: policy.decision_phase.prompt,
+      bountyTitle: bounty.title,
+      requirements: bounty.requirements,
+      reward: bounty.reward.toString(),
+      rewardAsset: bounty.reward_asset,
+      skillIds,
+    });
 
     try {
       await bountyActionService.transitionStatus(bountyActionId, "EVALUATING");
@@ -192,12 +208,8 @@ Evaluate submissions and select a winner based on the policy above.
           },
         },
       );
-
-      console.log(`[neural] Winner selected for bounty ${bountyActionId}`);
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        console.log(`[neural] Evaluation ${bountyActionId} aborted`);
-      } else {
+      if (error instanceof Error && error.name !== "AbortError") {
         console.error(`[neural] Error evaluating bounty ${bountyActionId}:`, error);
       }
     } finally {
@@ -205,13 +217,9 @@ Evaluate submissions and select a winner based on the policy above.
     }
   },
 
-  /**
-   * TRIGGER: bounty-expiry cron
-   */
   async expireBounty(bountyActionId: number): Promise<void> {
     const bounty = await bountyActionService.getBountyAction(bountyActionId);
 
-    // Cancel on poidh (triggers refund)
     if (bounty.poidh_bounty_id) {
       const portfolio = await bountyActionService.getPortfolioWithPolicy(
         bounty.portfolio_id,
@@ -223,65 +231,18 @@ Evaluate submissions and select a winner based on the policy above.
       });
     }
 
-    // Update status
     await bountyActionService.transitionStatus(bountyActionId, "EXPIRED");
-    console.log(`[neural] Bounty ${bountyActionId} expired`);
   },
 
-  /**
-   * TRIGGER: farcaster webhook
-   */
   async handleMention(
     castHash: string,
     authorFid: number,
     text: string,
-    conversationContext?: any
+    conversationContext?: any,
   ): Promise<void> {
     const agent = mastra.getAgent("socialAgent");
-
-    // Build context-aware system prompt
-    let contextInfo = "";
-    
-    if (conversationContext) {
-      if (conversationContext.channel) {
-        contextInfo += `\n\nCONTEXT: This conversation is in the "${conversationContext.channel.name}" channel.`;
-        if (conversationContext.channel.description) {
-          contextInfo += `\nChannel description: ${conversationContext.channel.description}`;
-        }
-      }
-
-      if (conversationContext.parentCast) {
-        contextInfo += `\n\nPARENT CAST (what they're replying to):`;
-        contextInfo += `\nAuthor: @${conversationContext.parentCast.author.username}`;
-        contextInfo += `\nText: "${conversationContext.parentCast.text}"`;
-      }
-
-      if (conversationContext.rootCast && conversationContext.rootCast.hash !== conversationContext.parentCast?.hash) {
-        contextInfo += `\n\nORIGINAL THREAD:`;
-        contextInfo += `\nAuthor: @${conversationContext.rootCast.author.username}`;
-        contextInfo += `\nText: "${conversationContext.rootCast.text}"`;
-      }
-
-      if (conversationContext.recentReplies && conversationContext.recentReplies.length > 0) {
-        contextInfo += `\n\nRECENT REPLIES IN THREAD:`;
-        conversationContext.recentReplies.slice(0, 3).forEach((reply: any) => {
-          contextInfo += `\n- @${reply.author.username}: "${reply.text}"`;
-        });
-      }
-    }
-
-    const systemPrompt = `
-You are a friendly bounty bot on Farcaster.
-
-RULES:
-- Only answer questions about PUBLIC bounties (is_public_queryable=true)
-- Keep responses under 280 characters
-- Use replyToCast tool to respond
-- Be helpful and friendly
-- Consider the conversation context when responding${contextInfo}
-
-User mentioned you in a cast. Respond appropriately based on the full conversation context.
-    `;
+    const contextInfo = buildContextInfo(conversationContext);
+    const systemPrompt = buildSocialMentionPrompt({ contextInfo });
 
     await agent.generate(
       [
@@ -300,50 +261,33 @@ User mentioned you in a cast. Respond appropriately based on the full conversati
     );
   },
 
-  /**
-   * Interrupt running bounty action
-   */
   interruptBountyAction(bountyActionId: number): boolean {
     const abortController = runningBountyActions.get(bountyActionId);
     if (abortController) {
-      console.log(`[neural] Interrupting bounty action ${bountyActionId}`);
       abortController.abort();
       return true;
     }
     return false;
   },
 
-  /**
-   * TRIGGER: draft.timeout event
-   */
-  async cancelDraft(bountyActionId: number): Promise<void> {
-    const bounty = await bountyActionService.getBountyAction(bountyActionId);
-
-    // Only cancel if still in DRAFTING status
-    if (bounty.status === "DRAFTING") {
-      await bountyActionService.transitionStatus(bountyActionId, "CANCELLED");
-      console.log(`[neural] Draft ${bountyActionId} cancelled (timeout)`);
-    } else {
-      console.log(
-        `[neural] Draft ${bountyActionId} already transitioned to ${bounty.status}, skipping cancel`,
-      );
+  async handleUserFeedback(bountyActionId: number, feedbackLogId: number): Promise<void> {
+    const wasInterrupted = this.interruptBountyAction(bountyActionId);
+    if (wasInterrupted) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
-  },
-
-  /**
-   * TRIGGER: agent.scheduled event
-   */
-  async resumeAgentTask(event: ScheduledEvent): Promise<void> {
-    const { entityId: bountyActionId, metadata } = event;
-    const { portfolioId, taskDescription, contextToRemember } = metadata;
-
-    console.log(`[neural] Resuming agent task for bounty ${bountyActionId}: ${taskDescription}`);
 
     const bounty = await bountyActionService.getBountyAction(bountyActionId);
-    const portfolio = await bountyActionService.getPortfolioWithPolicy(portfolioId);
+    const portfolio = await bountyActionService.getPortfolioWithPolicy(bounty.portfolio_id);
     const policy = portfolio.policy_json;
 
-    // Serve skills based on current bounty phase
+    const feedbackLog = await db
+      .selectFrom("audit_logs")
+      .selectAll()
+      .where("id", "=", feedbackLogId)
+      .executeTakeFirstOrThrow();
+
+    const userMessage = (feedbackLog.content as any).feedback || "User sent feedback";
+
     let skillIds: string[] = [];
     if (bounty.status === "DRAFTING") {
       skillIds = policy.creation_phase.skills;
@@ -352,7 +296,106 @@ User mentioned you in a cast. Respond appropriately based on the full conversati
     }
 
     const skillPorts = await Promise.all(
-      skillIds.map((skillId) => skillService.getOrServeSkill(portfolioId, skillId, {}, bountyActionId)),
+      skillIds.map((skillId) =>
+        skillService.getOrServeSkill(bounty.portfolio_id, skillId, {}, bountyActionId),
+      ),
+    );
+
+    const mcpServers = Object.fromEntries(
+      skillIds.map((skillId, index) => [
+        skillId,
+        { url: new URL(`http://localhost:${skillPorts[index].port}/mcp`) },
+      ]),
+    );
+    const skillsMCP = new MCPClient({ servers: mcpServers });
+
+    const requestContext = new RequestContext();
+    requestContext.set("bountyActionId", bountyActionId);
+    requestContext.set("portfolioId", bounty.portfolio_id);
+
+    const abortController = new AbortController();
+    runningBountyActions.set(bountyActionId, abortController);
+
+    const systemPrompt = buildUserFeedbackPrompt({
+      goal: getGoalForStatus(bounty.status),
+      status: bounty.status,
+      title: bounty.title,
+      description: bounty.description,
+      requirements: bounty.requirements,
+      reward: bounty.reward.toString(),
+      rewardAsset: bounty.reward_asset,
+      deadline: bounty.deadline?.toISOString() || null,
+      userMessage,
+    });
+
+    try {
+      const agent = mastra.getAgent("bountyAgent");
+      await agent.generate(
+        [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userMessage },
+        ],
+        {
+          toolsets: await skillsMCP.listToolsets(),
+          requestContext,
+          abortSignal: abortController.signal,
+          memory: {
+            resource: `portfolio-${bounty.portfolio_id}`,
+            thread: bountyActionId.toString(),
+          },
+        },
+      );
+    } catch (error) {
+      if (error instanceof Error && error.name !== "AbortError") {
+        console.error(`[neural] Error handling user feedback ${bountyActionId}:`, error);
+
+        const contentJson = JSON.stringify({
+          thought: `I encountered an error while processing your feedback: ${error instanceof Error ? error.message : "Unknown error"}. Please try again or contact support if this persists.`,
+        });
+
+        await db
+          .insertInto("audit_logs")
+          .values({
+            portfolio_id: bounty.portfolio_id,
+            bounty_action_id: bountyActionId,
+            type: "AI_THOUGHT",
+            content: contentJson as any,
+            confidence_score: null,
+            is_internal: false,
+          })
+          .execute();
+      }
+    } finally {
+      runningBountyActions.delete(bountyActionId);
+    }
+  },
+
+  async cancelDraft(bountyActionId: number): Promise<void> {
+    const bounty = await bountyActionService.getBountyAction(bountyActionId);
+    if (bounty.status === "DRAFTING") {
+      await bountyActionService.transitionStatus(bountyActionId, "CANCELLED");
+    }
+  },
+
+  async resumeAgentTask(event: ScheduledEvent): Promise<void> {
+    const { entityId: bountyActionId, metadata } = event;
+    const { portfolioId, taskDescription, contextToRemember } = metadata;
+
+    const bounty = await bountyActionService.getBountyAction(bountyActionId);
+    const portfolio = await bountyActionService.getPortfolioWithPolicy(portfolioId);
+    const policy = portfolio.policy_json;
+
+    let skillIds: string[] = [];
+    if (bounty.status === "DRAFTING") {
+      skillIds = policy.creation_phase.skills;
+    } else if (bounty.status === "MONITORING" || bounty.status === "EVALUATING") {
+      skillIds = [...policy.evaluation_phase.skills, ...policy.decision_phase.skills];
+    }
+
+    const skillPorts = await Promise.all(
+      skillIds.map((skillId) =>
+        skillService.getOrServeSkill(portfolioId, skillId, {}, bountyActionId),
+      ),
     );
 
     const mcpServers = Object.fromEntries(
@@ -368,21 +411,13 @@ User mentioned you in a cast. Respond appropriately based on the full conversati
     requestContext.set("portfolioId", portfolioId);
     requestContext.set("scheduledTaskContext", contextToRemember);
 
-    const systemPrompt = `
-You scheduled a task to resume at this time.
-
-TASK: ${taskDescription}
-
-CONTEXT YOU SAVED:
-${JSON.stringify(contextToRemember, null, 2)}
-
-CURRENT BOUNTY STATE:
-- Status: ${bounty.status}
-- Title: ${bounty.title}
-- Deadline: ${bounty.deadline}
-
-Resume your work based on the task description and context above.
-    `;
+    const systemPrompt = buildScheduledTaskPrompt({
+      taskDescription,
+      contextToRemember,
+      status: bounty.status,
+      title: bounty.title,
+      deadline: bounty.deadline?.toISOString() || null,
+    });
 
     const agent = mastra.getAgent("bountyAgent");
     await agent.generate(
@@ -399,7 +434,5 @@ Resume your work based on the task description and context above.
         },
       },
     );
-
-    console.log(`[neural] Resumed agent task for bounty ${bountyActionId}`);
   },
 };
