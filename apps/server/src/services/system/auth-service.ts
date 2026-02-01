@@ -6,7 +6,7 @@ import { User } from "@/models/User";
 
 const privy = new PrivyClient(
   process.env.PRIVY_APP_ID!,
-  process.env.PRIVY_APP_SECRET!
+  process.env.PRIVY_SECRET!
 );
 
 export const authService = {
@@ -161,8 +161,8 @@ export const authService = {
         user_id: userId,
         wallet_address: wallet.address,
         privy_wallet_id: wallet.id,
-        policy_json: defaultPolicy as any,
-        wallet_balances: {} as any,
+        policy_json: JSON.stringify(defaultPolicy) as any,
+        wallet_balances: JSON.stringify({}) as any,
       })
       .returning(["id", "wallet_address", "privy_wallet_id"])
       .executeTakeFirst();
