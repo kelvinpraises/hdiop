@@ -92,6 +92,41 @@ export const bountyActionService = {
     return bounty;
   },
 
+  async verifyBountyOwnership(bountyActionId: number, portfolioId: number): Promise<boolean> {
+    const bounty = await db
+      .selectFrom("bounty_actions")
+      .select("id")
+      .where("id", "=", bountyActionId)
+      .where("portfolio_id", "=", portfolioId)
+      .executeTakeFirst();
+
+    return !!bounty;
+  },
+
+  async getAuditLogsForBounty(
+    bountyActionId: number,
+    includeInternal: boolean = false
+  ): Promise<Array<{
+    id: number;
+    type: string;
+    content: Record<string, any>;
+    confidence_score: number | null;
+    is_internal: boolean;
+    created_at: Date;
+  }>> {
+    let query = db
+      .selectFrom("audit_logs")
+      .selectAll()
+      .where("bounty_action_id", "=", bountyActionId)
+      .orderBy("created_at", "asc");
+
+    if (!includeInternal) {
+      query = query.where("is_internal", "=", false);
+    }
+
+    return await query.execute();
+  },
+
   /**
    * Get portfolio with policy for agent context
    */
@@ -101,6 +136,14 @@ export const bountyActionService = {
       .selectAll()
       .where("id", "=", portfolioId)
       .executeTakeFirstOrThrow();
+
+    // Parse JSON fields if they're strings (SQLite stores as TEXT)
+    if (typeof portfolio.policy_json === 'string') {
+      portfolio.policy_json = JSON.parse(portfolio.policy_json) as any;
+    }
+    if (typeof portfolio.wallet_balances === 'string') {
+      portfolio.wallet_balances = JSON.parse(portfolio.wallet_balances) as any;
+    }
 
     return portfolio;
   },

@@ -9,6 +9,7 @@ import skillDiscoveryCron from "@/infrastructure/cron/system/skill-discovery";
 import "@/infrastructure/queue/mention/worker";
 import "@/infrastructure/queue/scheduled-events/worker";
 import { errorHandler } from "@/interfaces/api/middleware/errorHandler";
+import bountiesRoutes from "@/interfaces/api/routes/bounties";
 import farcasterWebhookRoutes from "@/interfaces/api/routes/farcaster-webhook";
 import rpcRouter from "@/interfaces/rpc";
 
@@ -27,6 +28,7 @@ app.use(
 );
 
 // Use routes
+app.use("/events/bounties", bountiesRoutes);
 app.use("/webhooks/farcaster", farcasterWebhookRoutes);
 app.use("/rpc", rpcRouter);
 
