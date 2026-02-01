@@ -1,6 +1,6 @@
 import cron from "node-cron";
 
-import { db } from "@/infrastructure/database/turso-connection";
+import { scheduledEventService } from "@/services/system/scheduled-event-service";
 import { enqueueScheduledEvent } from "@/utils/scheduled-events";
 
 /**
@@ -29,11 +29,7 @@ const eventRecoveryCron = {
       const events = [];
 
       // 1. Bounty deadlines (MONITORING status)
-      const monitoringBounties = await db
-        .selectFrom("bounty_actions")
-        .where("status", "=", "MONITORING")
-        .selectAll()
-        .execute();
+      const monitoringBounties = await scheduledEventService.getMonitoringBounties();
 
       for (const bounty of monitoringBounties) {
         events.push({
@@ -50,13 +46,7 @@ const eventRecoveryCron = {
       }
 
       // 2. Bounty expiries (past deadline, not terminal)
-      const now = new Date();
-      const expirableBounties = await db
-        .selectFrom("bounty_actions")
-        .where("deadline", "<", now)
-        .where("status", "in", ["POSTED", "MONITORING", "EVALUATING"])
-        .selectAll()
-        .execute();
+      const expirableBounties = await scheduledEventService.getExpirableBounties();
 
       for (const bounty of expirableBounties) {
         events.push({
@@ -73,12 +63,7 @@ const eventRecoveryCron = {
       }
 
       // 3. Draft timeouts (DRAFTING for > 24 hours)
-      const staleDrafts = await db
-        .selectFrom("bounty_actions")
-        .where("status", "=", "DRAFTING")
-        .where("created_at", "<", new Date(Date.now() - 24 * 60 * 60 * 1000))
-        .selectAll()
-        .execute();
+      const staleDrafts = await scheduledEventService.getStaleDrafts(24);
 
       for (const draft of staleDrafts) {
         events.push({
@@ -99,7 +84,7 @@ const eventRecoveryCron = {
       }
 
       console.log(
-        `[event-recovery-cron] Recovery completed: ${events.length} events re-enqueued`
+        `[event-recovery-cron] Recovery completed: ${events.length} events re-enqueued`,
       );
     } catch (error) {
       console.error("[event-recovery-cron] Event recovery failed:", error);

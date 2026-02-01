@@ -1,8 +1,8 @@
 import cron from "node-cron";
 
-import { db } from "@/infrastructure/database/turso-connection";
 import { neuralAgent } from "@/interfaces/neural";
 import { bountyActionService } from "@/services/bounty/bounty-action-service";
+import { portfolioService } from "@/services/bounty/portfolio-service";
 
 /**
  * Bounty Cycler Cron Job
@@ -22,7 +22,7 @@ const bountyCyclerCron = {
 
   async runCycle() {
     try {
-      const portfolios = await db.selectFrom("bounty_portfolios").selectAll().execute();
+      const portfolios = await portfolioService.listPortfolios();
 
       let created = 0;
       for (const portfolio of portfolios) {
@@ -37,11 +37,7 @@ const bountyCyclerCron = {
             created++;
 
             // Update last_bounty_created_at
-            await db
-              .updateTable("bounty_portfolios")
-              .set({ last_bounty_created_at: new Date() as any })
-              .where("id", "=", portfolio.id)
-              .execute();
+            await portfolioService.updateLastBountyCreated(portfolio.id);
           }
         }
       }
