@@ -92,6 +92,38 @@ export const bountyActionService = {
     return bounty;
   },
 
+  /**
+   * List bounties for a portfolio
+   */
+  async listBountiesForPortfolio(
+    portfolioId: number,
+    options?: {
+      status?: BountyActionStatus;
+      limit?: number;
+      offset?: number;
+    }
+  ): Promise<BountyAction[]> {
+    let query = db
+      .selectFrom("bounty_actions")
+      .selectAll()
+      .where("portfolio_id", "=", portfolioId)
+      .orderBy("created_at", "desc");
+
+    if (options?.status) {
+      query = query.where("status", "=", options.status);
+    }
+
+    if (options?.limit) {
+      query = query.limit(options.limit);
+    }
+
+    if (options?.offset) {
+      query = query.offset(options.offset);
+    }
+
+    return await query.execute() as BountyAction[];
+  },
+
   async verifyBountyOwnership(bountyActionId: number, portfolioId: number): Promise<boolean> {
     const bounty = await db
       .selectFrom("bounty_actions")
