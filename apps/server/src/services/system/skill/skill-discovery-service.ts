@@ -57,8 +57,9 @@ export class SkillDiscoveryService {
   private readonly isDevMode: boolean;
 
   constructor() {
-    this.isDevMode = process.env.NODE_ENV === "development" || process.env.SKILLS_MODE === "local";
-    
+    this.isDevMode =
+      process.env.NODE_ENV === "development" || process.env.SKILLS_MODE === "local";
+
     this.GITHUB_REPO_URL =
       process.env.SKILLS_REPO_URL ||
       "https://api.github.com/repos/kelvinpraises/hdiop-skills/contents";
@@ -98,19 +99,21 @@ export class SkillDiscoveryService {
       errors: [],
     };
 
-    try {      
+    try {
       // Check if skills directory exists
       try {
         await fs.access(this.LOCAL_SKILLS_PATH);
       } catch {
-        console.log(`[skill-discovery] Skills directory not found: ${this.LOCAL_SKILLS_PATH}`);
+        console.log(
+          `[skill-discovery] Skills directory not found: ${this.LOCAL_SKILLS_PATH}`,
+        );
         return result;
       }
 
       // Read all folders in apps/skills
       const entries = await fs.readdir(this.LOCAL_SKILLS_PATH, { withFileTypes: true });
       const skillFolders = entries.filter(
-        (entry) => entry.isDirectory() && !entry.name.startsWith(".")
+        (entry) => entry.isDirectory() && !entry.name.startsWith("."),
       );
 
       console.log(`[skill-discovery] Found ${skillFolders.length} potential skill folders`);
@@ -153,7 +156,9 @@ export class SkillDiscoveryService {
   /**
    * Process a local skill folder
    */
-  private async processLocalSkillFolder(folderName: string): Promise<DiscoveredSkill | null> {
+  private async processLocalSkillFolder(
+    folderName: string,
+  ): Promise<DiscoveredSkill | null> {
     const skillPath = path.join(this.LOCAL_SKILLS_PATH, folderName);
     const agxJsonPath = path.join(skillPath, "agx.json");
 
@@ -174,7 +179,7 @@ export class SkillDiscoveryService {
 
     // Resolve logic path (relative to skill folder)
     const logicPath = path.join(skillPath, agxManifest.logic);
-    
+
     // Check if logic file exists
     try {
       await fs.access(logicPath);
@@ -226,7 +231,7 @@ export class SkillDiscoveryService {
 
       // Filter for directories (potential skill folders)
       const skillFolders = contents.filter(
-        (item) => item.type === "dir" && !item.name.startsWith(".")
+        (item) => item.type === "dir" && !item.name.startsWith("."),
       );
 
       console.log(`Found ${skillFolders.length} potential skill folders`);
@@ -271,7 +276,7 @@ export class SkillDiscoveryService {
    */
   private async processGitHubSkillFolder(
     folderName: string,
-    folderPath: string
+    folderPath: string,
   ): Promise<DiscoveredSkill | null> {
     // Fetch agx.json from the folder (lowercase)
     const agxJsonUrl = `${this.GITHUB_RAW_BASE}/${folderPath}/agx.json`;
@@ -349,7 +354,7 @@ export class SkillDiscoveryService {
    */
   private async upsertSkillRegistry(
     registryId: string,
-    discovered: DiscoveredSkill
+    discovered: DiscoveredSkill,
   ): Promise<boolean> {
     const { agx_manifest, source_url } = discovered;
 

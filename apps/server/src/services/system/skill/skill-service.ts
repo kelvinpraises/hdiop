@@ -5,9 +5,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { db } from "@/infrastructure/database/turso-connection";
+import generateCapnp from "@/services/system/skill/workerd-capnp-generator";
 import { ManagedProcess, SkillConfig } from "@/types/skill";
 import { createConfigHash } from "@/utils/skill";
-import generateCapnp from "@/services/skill/workerd-capnp-generator";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,7 +19,7 @@ export const skillService = {
     portfolioId: number,
     providerId: string,
     config: SkillConfig,
-    bountyActionId?: number
+    bountyActionId?: number,
   ) {
     const hash = createConfigHash(providerId, config);
 
@@ -123,7 +123,7 @@ export const skillService = {
     for (const [hash, managedProcess] of activeProcesses.entries()) {
       if (now - managedProcess.lastUsed > maxLifetime) {
         console.log(
-          `Terminating stale worker (hash: ${hash}, port: ${managedProcess.port})`
+          `Terminating stale worker (hash: ${hash}, port: ${managedProcess.port})`,
         );
         managedProcess.process.kill("SIGTERM");
 
@@ -135,7 +135,7 @@ export const skillService = {
           } catch (error) {
             console.error(
               `Failed to clean up temp directory ${managedProcess.tempDir}:`,
-              error
+              error,
             );
           }
         }

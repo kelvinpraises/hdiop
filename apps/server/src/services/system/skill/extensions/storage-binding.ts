@@ -23,7 +23,7 @@ function makeBinding(env: BindingEnv): StorageExtension {
       providerId: env.providerId,
       scope: env.storageScope,
     },
-    rpcUrl
+    rpcUrl,
   );
 }
 

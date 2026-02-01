@@ -1,5 +1,4 @@
 import { buildSync } from "esbuild";
-import ky from "ky";
 import path from "path";
 import { fileURLToPath } from "url";
 import { z } from "zod";
@@ -57,7 +56,7 @@ async function generateCapnp({
   rpcUrl: string;
 }) {
   const validatedProvider = SkillProviderSchema.parse(provider);
-  
+
   // Source is now the actual code, not a URL
   const workerSource = validatedProvider.source;
   const escapedWorkerSource = JSON.stringify(workerSource).slice(1, -1);
@@ -76,7 +75,7 @@ async function generateCapnp({
 
   // Determine storage scope from permissions
   const isolatedStoragePerm = validatedProvider.permissions.find(
-    isIsolatedStoragePermission
+    isIsolatedStoragePermission,
   );
 
   // Storage binding (if isolated storage permission exists)
@@ -106,7 +105,7 @@ async function generateCapnp({
   if (hasLogPermission && !addedBindings.has("log")) {
     const innerBindings: string[] = [
       `( name = "portfolioId", text = "${portfolioId}") `,
-      `( name = "bountyActionId", text = "${bountyActionId ?? ''}") `,
+      `( name = "bountyActionId", text = "${bountyActionId ?? ""}") `,
       `( name = "apiBaseUrl", text = "${rpcUrl}") `,
     ];
 

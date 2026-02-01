@@ -8,7 +8,7 @@ export class LogExtension {
   constructor(
     private rpcUrl: string,
     private portfolioId: number,
-    private bountyActionId: number | null
+    private bountyActionId: number | null,
   ) {}
 
   /**
@@ -21,7 +21,7 @@ export class LogExtension {
    * @param params.data - Data passed to UI (max 10KB)
    */
   async attach(params: {
-    type: 'ui';
+    type: "ui";
     title: string;
     summary?: string;
     url: string;
@@ -34,8 +34,8 @@ export class LogExtension {
     }
 
     const response = await fetch(`${this.rpcUrl}/logAttachment`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         portfolioId: this.portfolioId,
         bountyActionId: this.bountyActionId,

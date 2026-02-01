@@ -17,11 +17,7 @@ function makeBinding(env: BindingEnv): LogExtension {
 
   const bountyActionId = env.bountyActionId ? parseInt(env.bountyActionId, 10) : null;
 
-  return new LogExtension(
-    rpcUrl,
-    parseInt(env.portfolioId, 10),
-    bountyActionId
-  );
+  return new LogExtension(rpcUrl, parseInt(env.portfolioId, 10), bountyActionId);
 }
 
 export default makeBinding;
