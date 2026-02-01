@@ -5,6 +5,7 @@ import {
 } from "@/infrastructure/database/schema";
 import { db } from "@/infrastructure/database/turso-connection";
 import { enqueueScheduledEvent } from "@/utils/scheduled-events";
+import { auditLogService } from "@/services/bounty/audit-log-service";
 
 /**
  * Bounty Action Service
@@ -146,17 +147,7 @@ export const bountyActionService = {
     is_internal: boolean;
     created_at: Date;
   }>> {
-    let query = db
-      .selectFrom("audit_logs")
-      .selectAll()
-      .where("bounty_action_id", "=", bountyActionId)
-      .orderBy("created_at", "asc");
-
-    if (!includeInternal) {
-      query = query.where("is_internal", "=", false);
-    }
-
-    return await query.execute();
+    return await auditLogService.getAuditLogsForBounty(bountyActionId, includeInternal);
   },
 
   /**
