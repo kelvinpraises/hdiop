@@ -8,9 +8,12 @@ import {
   NotificationType,
   PortfolioPolicy,
 } from "@/infrastructure/database/schema";
-import { db } from "@/infrastructure/database/turso-connection";
 import { neuralAgent } from "@/interfaces/neural";
+import { auditLogService } from "@/services/bounty/audit-log-service";
 import { bountyActionService } from "@/services/bounty/bounty-action-service";
+import { portfolioService } from "@/services/bounty/portfolio-service";
+import { notificationService } from "@/services/system/notification-service";
+import { skillRegistryService } from "@/services/system/skill/skill-registry-service";
 
 /**
  * AuthenticatedSession RPC Target
@@ -33,19 +36,17 @@ export class AuthenticatedSession extends RpcTarget {
     policy: PortfolioPolicy;
     walletBalances: Record<string, string>;
   }> {
-    const portfolio = await db
-      .selectFrom("bounty_portfolios")
-      .selectAll()
-      .where("id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
+    const portfolio = await portfolioService.getPortfolio(this.portfolioId);
 
-    const policy = typeof portfolio.policy_json === 'string' 
-      ? JSON.parse(portfolio.policy_json) 
-      : portfolio.policy_json;
-    
-    const walletBalances = typeof portfolio.wallet_balances === 'string'
-      ? JSON.parse(portfolio.wallet_balances)
-      : portfolio.wallet_balances;
+    const policy =
+      typeof portfolio.policy_json === "string"
+        ? JSON.parse(portfolio.policy_json)
+        : portfolio.policy_json;
+
+    const walletBalances =
+      typeof portfolio.wallet_balances === "string"
+        ? JSON.parse(portfolio.wallet_balances)
+        : portfolio.wallet_balances;
 
     return {
       id: portfolio.id,
@@ -56,25 +57,12 @@ export class AuthenticatedSession extends RpcTarget {
   }
 
   async updatePolicy(params: { policy: PortfolioPolicy }): Promise<{ success: boolean }> {
-    await db
-      .updateTable("bounty_portfolios")
-      .set({
-        policy_json: params.policy as any,
-        updated_at: new Date().toISOString(),
-      })
-      .where("id", "=", this.portfolioId)
-      .execute();
-
+    await portfolioService.updatePolicy(this.portfolioId, params.policy);
     return { success: true };
   }
 
   async getWalletBalances(): Promise<Record<string, string>> {
-    const portfolio = await db
-      .selectFrom("bounty_portfolios")
-      .select("wallet_balances")
-      .where("id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
-
+    const portfolio = await portfolioService.getPortfolio(this.portfolioId);
     return portfolio.wallet_balances as Record<string, string>;
   }
 
@@ -97,35 +85,10 @@ export class AuthenticatedSession extends RpcTarget {
       createdAt: string;
     }>
   > {
-    let query = db
-      .selectFrom("bounty_actions")
-      .select([
-        "id",
-        "status",
-        "title",
-        "description",
-        "reward",
-        "reward_asset",
-        "deadline",
-        "poidh_url",
-        "created_at",
-      ])
-      .where("portfolio_id", "=", this.portfolioId)
-      .orderBy("created_at", "desc");
-
-    if (params?.status) {
-      query = query.where("status", "=", params.status);
-    }
-
-    if (params?.limit) {
-      query = query.limit(params.limit);
-    }
-
-    if (params?.offset) {
-      query = query.offset(params.offset);
-    }
-
-    const bounties = await query.execute();
+    const bounties = await bountyActionService.listBountiesForPortfolio(
+      this.portfolioId,
+      params,
+    );
 
     return bounties.map((b) => ({
       id: b.id,
@@ -157,12 +120,12 @@ export class AuthenticatedSession extends RpcTarget {
     postedAt: string | null;
     completedAt: string | null;
   }> {
-    const bounty = await db
-      .selectFrom("bounty_actions")
-      .selectAll()
-      .where("id", "=", params.bountyActionId)
-      .where("portfolio_id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
+    const bounty = await bountyActionService.getBountyAction(params.bountyActionId);
+
+    // Verify ownership
+    if (bounty.portfolio_id !== this.portfolioId) {
+      throw new Error("Unauthorized: Bounty does not belong to this portfolio");
+    }
 
     return {
       id: bounty.id,
@@ -196,12 +159,16 @@ export class AuthenticatedSession extends RpcTarget {
     return { success: interrupted };
   }
 
-  async requestBountyCreation(params: { prompt: string }): Promise<{ bountyActionId: number }> {
+  async requestBountyCreation(params: {
+    prompt: string;
+  }): Promise<{ bountyActionId: number }> {
     // Create bounty with user prompt
     const bountyActionId = await neuralAgent.createBounty(this.portfolioId, params.prompt);
 
     if (bountyActionId <= 0) {
-      throw new Error("Failed to create bounty - check budget limits or policy configuration");
+      throw new Error(
+        "Failed to create bounty - check budget limits or policy configuration",
+      );
     }
 
     return { bountyActionId };
@@ -222,21 +189,15 @@ export class AuthenticatedSession extends RpcTarget {
       createdAt: string;
     }>
   > {
-    let query = db
-      .selectFrom("audit_logs")
-      .selectAll()
-      .where("bounty_action_id", "=", params.bountyActionId)
-      .orderBy("created_at", "asc");
-
-    if (!params.includeInternal) {
-      query = query.where("is_internal", "=", false);
-    }
-
-    const logs = await query.execute();
+    const logs = await auditLogService.getAuditLogsForBounty(
+      params.bountyActionId,
+      params.includeInternal,
+    );
 
     return logs.map((log) => {
-      const content = typeof log.content === 'string' ? JSON.parse(log.content) : log.content;
-      
+      const content =
+        typeof log.content === "string" ? JSON.parse(log.content) : log.content;
+
       return {
         id: log.id,
         type: log.type,
@@ -255,7 +216,7 @@ export class AuthenticatedSession extends RpcTarget {
     await neuralAgent.handleUserFeedback(
       params.bountyActionId,
       this.portfolioId,
-      params.feedback
+      params.feedback,
     );
 
     return { success: true };
@@ -274,21 +235,10 @@ export class AuthenticatedSession extends RpcTarget {
       createdAt: string;
     }>
   > {
-    let query = db
-      .selectFrom("notifications")
-      .selectAll()
-      .where("portfolio_id", "=", this.portfolioId)
-      .orderBy("created_at", "desc");
-
-    if (params?.unreadOnly) {
-      query = query.where("is_read", "=", false);
-    }
-
-    if (params?.limit) {
-      query = query.limit(params.limit);
-    }
-
-    const notifications = await query.execute();
+    const notifications = await notificationService.getNotifications(
+      this.portfolioId,
+      params,
+    );
 
     return notifications.map((n) => ({
       id: n.id,
@@ -304,13 +254,7 @@ export class AuthenticatedSession extends RpcTarget {
   async markNotificationRead(params: {
     notificationId: number;
   }): Promise<{ success: boolean }> {
-    await db
-      .updateTable("notifications")
-      .set({ is_read: true })
-      .where("id", "=", params.notificationId)
-      .where("portfolio_id", "=", this.portfolioId)
-      .execute();
-
+    await notificationService.markAsRead(params.notificationId, this.portfolioId);
     return { success: true };
   }
 
@@ -328,28 +272,7 @@ export class AuthenticatedSession extends RpcTarget {
       sourceUrl: string;
     }>
   > {
-    let query = db
-      .selectFrom("skill_registry")
-      .select([
-        "id",
-        "name",
-        "version",
-        "provider_id",
-        "author",
-        "agx_manifest",
-        "source_url",
-      ])
-      .orderBy("name", "asc");
-
-    if (params?.limit) {
-      query = query.limit(params.limit);
-    }
-
-    if (params?.offset) {
-      query = query.offset(params.offset);
-    }
-
-    const skills = await query.execute();
+    const skills = await skillRegistryService.listSkills(params);
 
     return skills.map((s) => {
       const manifest = s.agx_manifest as AgxManifest;
@@ -378,11 +301,7 @@ export class AuthenticatedSession extends RpcTarget {
     discoveredAt: string;
     lastValidatedAt: string;
   }> {
-    const skill = await db
-      .selectFrom("skill_registry")
-      .selectAll()
-      .where("id", "=", params.skillId)
-      .executeTakeFirstOrThrow();
+    const skill = await skillRegistryService.getSkillById(params.skillId);
 
     return {
       id: skill.id,
@@ -401,9 +320,7 @@ export class AuthenticatedSession extends RpcTarget {
   // ===== Account Methods =====
 
   async deleteAccount(): Promise<{ success: boolean }> {
-    await db.deleteFrom("bounty_portfolios").where("user_id", "=", this.userId).execute();
-    await db.deleteFrom("users").where("id", "=", this.userId).execute();
-
+    await portfolioService.deletePortfolio(this.portfolioId, this.userId);
     return { success: true };
   }
 }
