@@ -1,6 +1,6 @@
 import { RpcTarget } from "capnweb";
 
-import { db } from "@/infrastructure/database/turso-connection";
+import { skillStorageService } from "@/services/system/skill/skill-storage-service";
 
 /**
  * Storage RPC Target (Internal)
@@ -11,16 +11,10 @@ export class StorageTarget extends RpcTarget {
     portfolioId: number;
     providerId: string;
   }): Promise<any | null> {
-    const row = await db
-      .selectFrom("skill_isolated_storage")
-      .selectAll()
-      .where("portfolio_id", "=", config.portfolioId)
-      .where("provider_id", "=", config.providerId)
-      .executeTakeFirst();
-
-    if (!row) return null;
-
-    return row.storage_json;
+    return await skillStorageService.getIsolatedStorage(
+      config.portfolioId,
+      config.providerId,
+    );
   }
 
   async setIsolatedStorage(config: {
@@ -28,31 +22,17 @@ export class StorageTarget extends RpcTarget {
     providerId: string;
     data: any;
   }): Promise<void> {
-    await db
-      .insertInto("skill_isolated_storage")
-      .values({
-        portfolio_id: config.portfolioId,
-        provider_id: config.providerId,
-        storage_json: config.data,
-        updated_at: new Date().toISOString(),
-      })
-      .onConflict((oc) =>
-        oc.columns(["portfolio_id", "provider_id"]).doUpdateSet({
-          storage_json: config.data,
-          updated_at: new Date().toISOString(),
-        })
-      )
-      .execute();
+    await skillStorageService.setIsolatedStorage(
+      config.portfolioId,
+      config.providerId,
+      config.data,
+    );
   }
 
   async deleteIsolatedStorage(config: {
     portfolioId: number;
     providerId: string;
   }): Promise<void> {
-    await db
-      .deleteFrom("skill_isolated_storage")
-      .where("portfolio_id", "=", config.portfolioId)
-      .where("provider_id", "=", config.providerId)
-      .execute();
+    await skillStorageService.deleteIsolatedStorage(config.portfolioId, config.providerId);
   }
 }
