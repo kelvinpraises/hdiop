@@ -5,8 +5,6 @@ import { PinoLogger } from "@mastra/loggers";
 import { MCPClient } from "@mastra/mcp";
 import { Memory } from "@mastra/memory";
 
-import { db } from "@/infrastructure/database/turso-connection";
-import { auditLogEmitter } from "@/infrastructure/events/audit-log-emitter";
 import { bountyAgent } from "@/interfaces/neural/agents/bounty-agent";
 import { socialAgent } from "@/interfaces/neural/agents/social-agent";
 import {
@@ -17,9 +15,10 @@ import {
   buildUserFeedbackPrompt,
 } from "@/interfaces/neural/prompts";
 import { buildContextInfo } from "@/interfaces/neural/prompts/social-mention";
+import { auditLogService } from "@/services/bounty/audit-log-service";
 import { bountyActionService } from "@/services/bounty/bounty-action-service";
-import { skillService } from "@/services/skill/skill-service";
 import { poidhIntegrationService } from "@/services/system/poidh-integration-service";
+import { skillService } from "@/services/system/skill/skill-service";
 import type { ScheduledEvent } from "@/types/scheduled-event";
 
 const runningBountyActions = new Map<number, AbortController>();
@@ -275,7 +274,7 @@ export const neuralAgent = {
   async handleUserFeedback(
     bountyActionId: number,
     portfolioId: number,
-    feedback: string
+    feedback: string,
   ): Promise<void> {
     this.interruptBountyAction(bountyActionId);
 
@@ -283,31 +282,13 @@ export const neuralAgent = {
     const portfolio = await bountyActionService.getPortfolioWithPolicy(bounty.portfolio_id);
     const policy = portfolio.policy_json;
 
-    const contentJson = JSON.stringify({ feedback });
-    const feedbackLog = await db
-      .insertInto("audit_logs")
-      .values({
-        portfolio_id: portfolioId,
-        bounty_action_id: bountyActionId,
-        type: "USER_FEEDBACK",
-        content: contentJson as any,
-        confidence_score: null,
-        is_internal: false,
-        created_at: new Date().toISOString(),
-      })
-      .returning([
-        "id",
-        "portfolio_id",
-        "bounty_action_id",
-        "type",
-        "content",
-        "confidence_score",
-        "is_internal",
-        "created_at",
-      ])
-      .executeTakeFirstOrThrow();
-
-    auditLogEmitter.emitAuditLog(feedbackLog as any);
+    await auditLogService.createAuditLog({
+      portfolioId,
+      bountyActionId,
+      type: "USER_FEEDBACK",
+      content: { feedback },
+      isInternal: false,
+    });
 
     let skillIds: string[] = [];
     if (bounty.status === "DRAFTING") {
@@ -370,21 +351,15 @@ export const neuralAgent = {
       if (error instanceof Error && error.name !== "AbortError") {
         console.error(`[neural] Error handling user feedback ${bountyActionId}:`, error);
 
-        const errorContentJson = JSON.stringify({
-          thought: `I encountered an error while processing your feedback: ${error instanceof Error ? error.message : "Unknown error"}. Please try again or contact support if this persists.`,
+        await auditLogService.createAuditLog({
+          portfolioId: bounty.portfolio_id,
+          bountyActionId,
+          type: "AI_THOUGHT",
+          content: {
+            thought: `I encountered an error while processing your feedback: ${error instanceof Error ? error.message : "Unknown error"}. Please try again or contact support if this persists.`,
+          },
+          isInternal: false,
         });
-
-        await db
-          .insertInto("audit_logs")
-          .values({
-            portfolio_id: bounty.portfolio_id,
-            bounty_action_id: bountyActionId,
-            type: "AI_THOUGHT",
-            content: errorContentJson as any,
-            confidence_score: null,
-            is_internal: false,
-          })
-          .execute();
       }
     } finally {
       runningBountyActions.delete(bountyActionId);
