@@ -1,6 +1,6 @@
 import cron from "node-cron";
 
-import { skillDiscoveryService } from "@/services/skill/skill-discovery-service";
+import { skillDiscoveryService } from "@/services/system/skill/skill-discovery-service";
 
 /**
  * Skill Discovery Cron Job
@@ -28,12 +28,12 @@ const skillDiscoveryCron = {
 
       console.log(
         `[skill-discovery-cron] Discovery completed: ${result.discovered} skills discovered, ` +
-          `${result.new.length} new, ${result.updated.length} updated`
+          `${result.new.length} new, ${result.updated.length} updated`,
       );
 
       if (result.errors.length > 0) {
         console.warn(
-          `[skill-discovery-cron] Encountered ${result.errors.length} errors during discovery:`
+          `[skill-discovery-cron] Encountered ${result.errors.length} errors during discovery:`,
         );
         result.errors.forEach((err) => {
           console.warn(`  - ${err.folder}: ${err.error}`);

@@ -1,6 +1,6 @@
 import cron from "node-cron";
 
-import { skillService } from "@/services/skill/skill-service";
+import { skillService } from "@/services/system/skill/skill-service";
 
 /**
  * Skill Cleanup Cron Job
