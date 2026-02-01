@@ -39,11 +39,19 @@ export class AuthenticatedSession extends RpcTarget {
       .where("id", "=", this.portfolioId)
       .executeTakeFirstOrThrow();
 
+    const policy = typeof portfolio.policy_json === 'string' 
+      ? JSON.parse(portfolio.policy_json) 
+      : portfolio.policy_json;
+    
+    const walletBalances = typeof portfolio.wallet_balances === 'string'
+      ? JSON.parse(portfolio.wallet_balances)
+      : portfolio.wallet_balances;
+
     return {
       id: portfolio.id,
       walletAddress: portfolio.wallet_address,
-      policy: portfolio.policy_json as PortfolioPolicy,
-      walletBalances: portfolio.wallet_balances as Record<string, string>,
+      policy: policy as PortfolioPolicy,
+      walletBalances: walletBalances as Record<string, string>,
     };
   }
 
@@ -153,7 +161,7 @@ export class AuthenticatedSession extends RpcTarget {
       .selectFrom("bounty_actions")
       .selectAll()
       .where("id", "=", params.bountyActionId)
-      .where("portfolio_id", "=", this.portfolioId) // Security: ensure user owns bounty
+      .where("portfolio_id", "=", this.portfolioId)
       .executeTakeFirstOrThrow();
 
     return {
@@ -176,16 +184,7 @@ export class AuthenticatedSession extends RpcTarget {
   }
 
   async cancelBounty(params: { bountyActionId: number }): Promise<{ success: boolean }> {
-    // Verify ownership
-    const bounty = await db
-      .selectFrom("bounty_actions")
-      .select("id")
-      .where("id", "=", params.bountyActionId)
-      .where("portfolio_id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
-
     await bountyActionService.transitionStatus(params.bountyActionId, "CANCELLED");
-
     return { success: true };
   }
 
@@ -193,16 +192,7 @@ export class AuthenticatedSession extends RpcTarget {
     bountyActionId: number;
     instruction: string;
   }): Promise<{ success: boolean }> {
-    // Verify ownership
-    const bounty = await db
-      .selectFrom("bounty_actions")
-      .select("id")
-      .where("id", "=", params.bountyActionId)
-      .where("portfolio_id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
-
     const interrupted = neuralAgent.interruptBountyAction(params.bountyActionId);
-
     return { success: interrupted };
   }
 
@@ -232,14 +222,6 @@ export class AuthenticatedSession extends RpcTarget {
       createdAt: string;
     }>
   > {
-    // Verify bounty ownership
-    const bounty = await db
-      .selectFrom("bounty_actions")
-      .select("id")
-      .where("id", "=", params.bountyActionId)
-      .where("portfolio_id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
-
     let query = db
       .selectFrom("audit_logs")
       .selectAll()
@@ -252,40 +234,29 @@ export class AuthenticatedSession extends RpcTarget {
 
     const logs = await query.execute();
 
-    return logs.map((log) => ({
-      id: log.id,
-      type: log.type,
-      content: log.content as Record<string, any>,
-      confidenceScore: log.confidence_score,
-      isInternal: log.is_internal,
-      createdAt: log.created_at.toISOString(),
-    }));
+    return logs.map((log) => {
+      const content = typeof log.content === 'string' ? JSON.parse(log.content) : log.content;
+      
+      return {
+        id: log.id,
+        type: log.type,
+        content: content as Record<string, any>,
+        confidenceScore: log.confidence_score,
+        isInternal: log.is_internal,
+        createdAt: log.created_at.toISOString(),
+      };
+    });
   }
 
   async addUserFeedback(params: {
     bountyActionId: number;
     feedback: string;
   }): Promise<{ success: boolean }> {
-    // Verify bounty ownership
-    const bounty = await db
-      .selectFrom("bounty_actions")
-      .select("id")
-      .where("id", "=", params.bountyActionId)
-      .where("portfolio_id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
-
-    await db
-      .insertInto("audit_logs")
-      .values({
-        portfolio_id: this.portfolioId,
-        bounty_action_id: params.bountyActionId,
-        type: "USER_FEEDBACK",
-        content: { feedback: params.feedback } as any,
-        confidence_score: null,
-        is_internal: false,
-        created_at: new Date().toISOString(),
-      })
-      .execute();
+    await neuralAgent.handleUserFeedback(
+      params.bountyActionId,
+      this.portfolioId,
+      params.feedback
+    );
 
     return { success: true };
   }
@@ -333,18 +304,11 @@ export class AuthenticatedSession extends RpcTarget {
   async markNotificationRead(params: {
     notificationId: number;
   }): Promise<{ success: boolean }> {
-    // Verify notification ownership
-    const notification = await db
-      .selectFrom("notifications")
-      .select("id")
-      .where("id", "=", params.notificationId)
-      .where("portfolio_id", "=", this.portfolioId)
-      .executeTakeFirstOrThrow();
-
     await db
       .updateTable("notifications")
       .set({ is_read: true })
       .where("id", "=", params.notificationId)
+      .where("portfolio_id", "=", this.portfolioId)
       .execute();
 
     return { success: true };
@@ -437,10 +401,7 @@ export class AuthenticatedSession extends RpcTarget {
   // ===== Account Methods =====
 
   async deleteAccount(): Promise<{ success: boolean }> {
-    // Delete user's portfolio (cascades to bounty_actions, audit_logs, notifications)
     await db.deleteFrom("bounty_portfolios").where("user_id", "=", this.userId).execute();
-
-    // Delete user
     await db.deleteFrom("users").where("id", "=", this.userId).execute();
 
     return { success: true };

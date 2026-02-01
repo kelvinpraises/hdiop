@@ -1,19 +1,20 @@
 import { Mastra } from "@mastra/core";
 import { RequestContext } from "@mastra/core/request-context";
+import { LibSQLStore } from "@mastra/libsql";
 import { PinoLogger } from "@mastra/loggers";
 import { MCPClient } from "@mastra/mcp";
-import { LibSQLStore } from "@mastra/libsql";
 import { Memory } from "@mastra/memory";
 
 import { db } from "@/infrastructure/database/turso-connection";
+import { auditLogEmitter } from "@/infrastructure/events/audit-log-emitter";
 import { bountyAgent } from "@/interfaces/neural/agents/bounty-agent";
 import { socialAgent } from "@/interfaces/neural/agents/social-agent";
 import {
   buildCreationPrompt,
   buildEvaluationPrompt,
-  buildUserFeedbackPrompt,
-  buildSocialMentionPrompt,
   buildScheduledTaskPrompt,
+  buildSocialMentionPrompt,
+  buildUserFeedbackPrompt,
 } from "@/interfaces/neural/prompts";
 import { buildContextInfo } from "@/interfaces/neural/prompts/social-mention";
 import { bountyActionService } from "@/services/bounty/bounty-action-service";
@@ -33,7 +34,7 @@ export const mastra = new Mastra({
         authToken: process.env.TURSO_AI_MEMORY_DB_TOKEN,
       }),
       options: {
-        lastMessages: 10,
+        lastMessages: 20,
         workingMemory: {
           enabled: true,
           scope: "resource",
@@ -242,6 +243,7 @@ export const neuralAgent = {
   ): Promise<void> {
     const agent = mastra.getAgent("socialAgent");
     const contextInfo = buildContextInfo(conversationContext);
+    //TODO: Passing system prompt on re-current chat is wasteful. Make it time sensitive
     const systemPrompt = buildSocialMentionPrompt({ contextInfo });
 
     await agent.generate(
@@ -270,23 +272,42 @@ export const neuralAgent = {
     return false;
   },
 
-  async handleUserFeedback(bountyActionId: number, feedbackLogId: number): Promise<void> {
-    const wasInterrupted = this.interruptBountyAction(bountyActionId);
-    if (wasInterrupted) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+  async handleUserFeedback(
+    bountyActionId: number,
+    portfolioId: number,
+    feedback: string
+  ): Promise<void> {
+    this.interruptBountyAction(bountyActionId);
 
     const bounty = await bountyActionService.getBountyAction(bountyActionId);
     const portfolio = await bountyActionService.getPortfolioWithPolicy(bounty.portfolio_id);
     const policy = portfolio.policy_json;
 
+    const contentJson = JSON.stringify({ feedback });
     const feedbackLog = await db
-      .selectFrom("audit_logs")
-      .selectAll()
-      .where("id", "=", feedbackLogId)
+      .insertInto("audit_logs")
+      .values({
+        portfolio_id: portfolioId,
+        bounty_action_id: bountyActionId,
+        type: "USER_FEEDBACK",
+        content: contentJson as any,
+        confidence_score: null,
+        is_internal: false,
+        created_at: new Date().toISOString(),
+      })
+      .returning([
+        "id",
+        "portfolio_id",
+        "bounty_action_id",
+        "type",
+        "content",
+        "confidence_score",
+        "is_internal",
+        "created_at",
+      ])
       .executeTakeFirstOrThrow();
 
-    const userMessage = (feedbackLog.content as any).feedback || "User sent feedback";
+    auditLogEmitter.emitAuditLog(feedbackLog as any);
 
     let skillIds: string[] = [];
     if (bounty.status === "DRAFTING") {
@@ -325,7 +346,7 @@ export const neuralAgent = {
       reward: bounty.reward.toString(),
       rewardAsset: bounty.reward_asset,
       deadline: bounty.deadline?.toISOString() || null,
-      userMessage,
+      userMessage: feedback,
     });
 
     try {
@@ -333,7 +354,7 @@ export const neuralAgent = {
       await agent.generate(
         [
           { role: "system", content: systemPrompt },
-          { role: "user", content: userMessage },
+          { role: "user", content: feedback },
         ],
         {
           toolsets: await skillsMCP.listToolsets(),
@@ -349,7 +370,7 @@ export const neuralAgent = {
       if (error instanceof Error && error.name !== "AbortError") {
         console.error(`[neural] Error handling user feedback ${bountyActionId}:`, error);
 
-        const contentJson = JSON.stringify({
+        const errorContentJson = JSON.stringify({
           thought: `I encountered an error while processing your feedback: ${error instanceof Error ? error.message : "Unknown error"}. Please try again or contact support if this persists.`,
         });
 
@@ -359,7 +380,7 @@ export const neuralAgent = {
             portfolio_id: bounty.portfolio_id,
             bounty_action_id: bountyActionId,
             type: "AI_THOUGHT",
-            content: contentJson as any,
+            content: errorContentJson as any,
             confidence_score: null,
             is_internal: false,
           })
@@ -371,6 +392,8 @@ export const neuralAgent = {
   },
 
   async cancelDraft(bountyActionId: number): Promise<void> {
+    this.interruptBountyAction(bountyActionId);
+
     const bounty = await bountyActionService.getBountyAction(bountyActionId);
     if (bounty.status === "DRAFTING") {
       await bountyActionService.transitionStatus(bountyActionId, "CANCELLED");

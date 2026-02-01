@@ -86,18 +86,18 @@ export interface BountyActionsTable {
 
 // Audit log types for transparent decision trail
 export type AuditLogType =
-  | "BOUNTY_CREATED"
-  | "SKILL_ATTACHED"
-  | "BOUNTY_POSTED"
-  | "SUBMISSION_RECEIVED"
-  | "AI_EVALUATION"
-  | "WINNER_SELECTED"
-  | "PAYMENT_SENT"
-  | "USER_FEEDBACK"
-  | "AI_THOUGHT"
-  | "SKILL_UI_ATTACHMENT"
-  | "BOUNTY_EXPIRED"
-  | "BOUNTY_CANCELLED";
+  | "BOUNTY_CREATED"       // Agent created a bounty
+  | "SKILL_ATTACHED"       // Agent attached an evaluation skill
+  | "BOUNTY_POSTED"        // Agent posted bounty to poidh
+  | "SUBMISSION_RECEIVED"  // New submission detected
+  | "AI_EVALUATION"        // Agent evaluated a submission
+  | "WINNER_SELECTED"      // Agent selected a winner
+  | "PAYMENT_SENT"         // Payment executed to winner
+  | "USER_FEEDBACK"        // User sent message to agent (triggers handleUserFeedback)
+  | "AI_THOUGHT"           // Agent reasoning (isInternal=true: hidden, isInternal=false: visible to user)
+  | "SKILL_UI_ATTACHMENT"  // Skill attached UI visualization
+  | "BOUNTY_EXPIRED"       // Bounty deadline passed
+  | "BOUNTY_CANCELLED";    // User cancelled bounty
 
 // Audit logs - Immutable decision trail
 export interface AuditLogsTable {
