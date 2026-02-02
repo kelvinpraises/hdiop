@@ -25,8 +25,8 @@ export async function up(db: Kysely<DB>): Promise<void> {
     )
     .addColumn("wallet_address", "text", (col) => col.notNull())
     .addColumn("privy_wallet_id", "text", (col) => col.notNull())
-    .addColumn("policy_json", "text", (col) => col.notNull()) // JSON
-    .addColumn("wallet_balances", "text", (col) => col.notNull()) // JSON
+    .addColumn("policy_json", "text", (col) => col.notNull()) // JSON as TEXT (standard for SQLite)
+    .addColumn("wallet_balances", "text", (col) => col.notNull()) // JSON as TEXT (standard for SQLite)
     .addColumn("last_bounty_created_at", "text") // Throttle bounty creation (prevent spam)
     .addColumn("created_at", "text", (col) =>
       col.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),

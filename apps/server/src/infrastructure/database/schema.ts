@@ -45,8 +45,8 @@ export interface BountyPortfoliosTable {
   user_id: number; // FK to users (UNIQUE - 1:1 relationship)
   wallet_address: string;
   privy_wallet_id: string;
-  policy_json: JSONColumnType<PortfolioPolicy>;
-  wallet_balances: JSONColumnType<Record<string, string>>; // CAIP-19 asset ID -> amount
+  policy_json: JSONColumnType<PortfolioPolicy, PortfolioPolicy, PortfolioPolicy>;
+  wallet_balances: JSONColumnType<Record<string, string>, Record<string, string>, Record<string, string>>; // CAIP-19 asset ID -> amount
   last_bounty_created_at: Date | null; // Throttle bounty creation (prevent spam)
   created_at: Timestamp;
   updated_at: UpdateableTimestamp;
@@ -105,7 +105,7 @@ export interface AuditLogsTable {
   portfolio_id: number; // FK to bounty_portfolios
   bounty_action_id: number | null; // FK to bounty_actions (nullable for portfolio-level logs)
   type: AuditLogType;
-  content: JSONColumnType<Record<string, any>>; // Reasoning, scores, decisions, metadata
+  content: JSONColumnType<Record<string, any>, Record<string, any>, Record<string, any>>; // Reasoning, scores, decisions, metadata
   confidence_score: number | null;
   is_internal: boolean; // Hide from public queries
   created_at: Timestamp;
@@ -145,7 +145,7 @@ export interface SkillRegistryTable {
   provider_id: string; // Slugified name-author
   author: string;
   logic_path: string; // Path to worker script
-  agx_manifest: JSONColumnType<AgxManifest>;
+  agx_manifest: JSONColumnType<AgxManifest, AgxManifest, AgxManifest>;
   source_url: string;
   discovered_at: Date;
   last_validated_at: Date;
@@ -181,7 +181,7 @@ export interface NotificationsTable {
 export interface SkillIsolatedStorageTable {
   portfolio_id: number; // FK to bounty_portfolios (composite PK)
   provider_id: string; // Skill provider ID (composite PK)
-  storage_json: JSONColumnType<any>; // Skill-specific data
+  storage_json: JSONColumnType<any, any, any>; // Skill-specific data
   updated_at: UpdateableTimestamp;
 }
 
