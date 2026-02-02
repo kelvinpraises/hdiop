@@ -374,7 +374,7 @@ export class SkillDiscoveryService {
       provider_id: providerId,
       author: agx_manifest.author,
       logic_path: agx_manifest.logic,
-      agx_manifest: JSON.stringify(agx_manifest),
+      agx_manifest: agx_manifest,
       source_url,
       last_validated_at: new Date() as any,
     };

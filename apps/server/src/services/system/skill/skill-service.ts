@@ -87,31 +87,114 @@ export const skillService = {
 
       // 2. Spawn workerd process
       console.log(`[skill-service] Spawning workerd on port ${port}`);
-      const workerdProcess = spawn("npx", ["workerd", "serve", capnpConfigPath], {
-        stdio: "pipe",
-      });
-      workerdProcess.stdout.on("data", (data) => {
-        console.log(`[skill-service] workerd-${hash}-stdout: ${data.toString().trim()}`);
-      });
-      workerdProcess.stderr.on("data", (data) => {
-        console.error(`[skill-service] workerd-${hash}-stderr: ${data.toString().trim()}`);
+      
+      let workerdReady = false;
+      const readyPromise = new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          if (!workerdReady) {
+            reject(new Error(`workerd startup timeout after 5 seconds`));
+          }
+        }, 5000);
+
+        const checkReady = () => {
+          workerdReady = true;
+          clearTimeout(timeout);
+          resolve();
+        };
+
+        const workerdProcess = spawn("npx", ["workerd", "serve", capnpConfigPath], {
+          stdio: "pipe",
+        });
+
+        workerdProcess.stdout.on("data", (data) => {
+          const output = data.toString().trim();
+          console.log(`[skill-service] workerd-${hash}-stdout: ${output}`);
+          // Workerd typically outputs something when it's ready
+          if (!workerdReady && output.length > 0) {
+            checkReady();
+          }
+        });
+
+        workerdProcess.stderr.on("data", (data) => {
+          const output = data.toString().trim();
+          console.error(`[skill-service] workerd-${hash}-stderr: ${output}`);
+        });
+
+        workerdProcess.on("error", (error) => {
+          console.error(`[skill-service] workerd-${hash} process error:`, error);
+          reject(error);
+        });
+
+        workerdProcess.on("exit", (code) => {
+          if (code !== 0 && code !== null) {
+            console.error(`[skill-service] workerd-${hash} exited with code ${code}`);
+            reject(new Error(`workerd exited with code ${code}`));
+          }
+        });
+
+        const managedProcess: ManagedProcess = {
+          process: workerdProcess,
+          port,
+          hash,
+          lastUsed: Date.now(),
+          tempDir,
+        };
+        activeProcesses.set(hash, managedProcess);
       });
 
-      const managedProcess: ManagedProcess = {
-        process: workerdProcess,
-        port,
-        hash,
-        lastUsed: Date.now(),
-        tempDir,
-      };
-      activeProcesses.set(hash, managedProcess);
+      // Wait for workerd to output something (indicates it's starting)
+      await readyPromise;
+
+      // 3. Wait for workerd to be ready to accept connections
+      await this.waitForWorkerdReady(port, hash);
 
       return { port };
     } catch (error) {
       console.error("[skill-service] Failed to create worker:", error);
-      // Clean up temp dir only on error
+      // Clean up temp dir and process on error
+      activeProcesses.delete(hash);
       await fs.rm(tempDir, { recursive: true, force: true });
       throw error;
+    }
+  },
+
+  async waitForWorkerdReady(port: number, hash: string, maxAttempts = 30): Promise<void> {
+    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        // Try to connect to the MCP endpoint (POST /mcp/v1/initialize)
+        const response = await fetch(`http://localhost:${port}/mcp/v1/initialize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2024-11-05",
+              capabilities: {},
+              clientInfo: { name: "health-check", version: "1.0.0" },
+            },
+          }),
+          signal: AbortSignal.timeout(1000),
+        });
+        
+        // Any response (even error) means workerd is running
+        if (response.status !== 0) {
+          console.log(`[skill-service] workerd-${hash} is ready on port ${port} (attempt ${attempt})`);
+          return;
+        }
+      } catch (error: any) {
+        // Connection refused or timeout - workerd not ready yet
+        if (attempt === maxAttempts) {
+          throw new Error(`workerd failed to start on port ${port} after ${maxAttempts} attempts. Last error: ${error.message}`);
+        }
+        if (attempt % 10 === 0) {
+          console.log(`[skill-service] Waiting for workerd-${hash} on port ${port} (attempt ${attempt}/${maxAttempts})...`);
+        }
+        await delay(100); // Wait 100ms between attempts
+      }
     }
   },
 
