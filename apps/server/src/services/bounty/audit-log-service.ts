@@ -21,18 +21,15 @@ export const auditLogService = {
     confidenceScore?: number;
     isInternal?: boolean;
   }): Promise<AuditLog> {
-    // Explicitly stringify content for SQLite (libsql doesn't auto-serialize JSON)
-    const contentJson = JSON.stringify(data.content);
-
     const result = await db
       .insertInto("audit_logs")
       .values({
         portfolio_id: data.portfolioId,
         bounty_action_id: data.bountyActionId,
         type: data.type,
-        content: contentJson as any,
+        content: data.content,
         confidence_score: data.confidenceScore ?? null,
-        is_internal: data.isInternal ?? true,
+        is_internal: (data.isInternal ?? true) ? 1 : 0,
         created_at: new Date().toISOString(),
       })
       .returningAll()
@@ -51,6 +48,8 @@ export const auditLogService = {
     bountyActionId: number,
     includeInternal = false,
   ): Promise<AuditLog[]> {
+    console.log(`[AuditLogService] Fetching logs for bounty ${bountyActionId}, includeInternal: ${includeInternal}`);
+    
     let query = db
       .selectFrom("audit_logs")
       .selectAll()
@@ -58,10 +57,45 @@ export const auditLogService = {
       .orderBy("created_at", "asc");
 
     if (!includeInternal) {
-      query = query.where("is_internal", "=", false);
+      console.log(`[AuditLogService] Adding filter: is_internal = 0`);
+      query = query.where("is_internal", "=", 0);
+    } else {
+      console.log(`[AuditLogService] Including all logs (internal and public)`);
     }
 
-    return (await query.execute()) as AuditLog[];
+    const results = (await query.execute()) as AuditLog[];
+    
+    console.log(`[AuditLogService] Found ${results.length} logs for bounty ${bountyActionId}`);
+    
+    if (results.length > 0) {
+      console.log(`[AuditLogService] First 3 logs:`, results.slice(0, 3).map(log => ({
+        id: log.id,
+        type: log.type,
+        is_internal: log.is_internal,
+        bounty_action_id: log.bounty_action_id,
+        content_preview: typeof log.content === 'string' ? log.content.substring(0, 50) : JSON.stringify(log.content).substring(0, 50)
+      })));
+    } else {
+      console.log(`[AuditLogService] No logs found. Checking if ANY logs exist for this bounty...`);
+      
+      // Check if there are ANY logs for this bounty (including internal)
+      const allLogs = await db
+        .selectFrom("audit_logs")
+        .selectAll()
+        .where("bounty_action_id", "=", bountyActionId)
+        .execute();
+      
+      console.log(`[AuditLogService] Total logs (including internal): ${allLogs.length}`);
+      if (allLogs.length > 0) {
+        console.log(`[AuditLogService] Sample of all logs:`, allLogs.slice(0, 3).map(log => ({
+          id: log.id,
+          type: log.type,
+          is_internal: log.is_internal,
+        })));
+      }
+    }
+    
+    return results;
   },
 
   /**
@@ -78,7 +112,7 @@ export const auditLogService = {
       .orderBy("created_at", "desc");
 
     if (!options?.includeInternal) {
-      query = query.where("is_internal", "=", false);
+      query = query.where("is_internal", "=", 0);
     }
 
     if (options?.limit) {
