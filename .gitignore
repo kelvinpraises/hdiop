@@ -14,4 +14,7 @@ Thumbs.db
 **/dist/
 **/build/
 
+# Dependencies
+**/node_modules/
+
 docs
