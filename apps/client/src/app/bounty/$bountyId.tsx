@@ -1,245 +1,613 @@
-import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { useState, useRef, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/card";
+import { createFileRoute } from "@tanstack/react-router";
+import {
+  Brain,
+  User,
+  Clock,
+  Send,
+  Loader2,
+  XCircle,
+  DollarSign,
+  FileText,
+  Zap,
+  Award,
+  Ban,
+  Calendar,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { Card, CardContent } from "@/components/card";
 import { Input } from "@/components/input";
-import { ArrowLeft, Send, Loader2, ExternalLink, Bot, User } from "lucide-react";
-import { useBountyDetails, useAuditLogs, useInterruptBounty } from "@/hooks";
-import { toast } from "sonner";
-import type { AuditLogType } from "@/lib/rpc-client";
+import { Skeleton } from "@/components/skeleton";
+import { BottomNav } from "@/components/bottom-nav";
+import { useBountyStream, type AuditLogMessage } from "@/hooks/use-bounty-stream";
+import { useBountyDetails, useAddUserFeedback, useAuditLogs } from "@/hooks/use-bounties";
 
 export const Route = createFileRoute("/bounty/$bountyId")({
-  component: BountyChatPage,
+  component: BountyDetailPage,
 });
 
-function BountyChatPage() {
-  const { bountyId } = useParams({ from: "/bounty/$bountyId" });
-  const bountyActionId = Number(bountyId);
+interface OptimisticLog {
+  id: number;
+  type: string;
+  content: any;
+  confidenceScore: number | null;
+  isInternal: boolean;
+  createdAt: string;
+  isOptimistic?: boolean;
+  status?: "sending" | "failed";
+}
+
+function BountyDetailPage() {
+  const { bountyId } = Route.useParams();
+  const bountyActionId = parseInt(bountyId);
+  const queryClient = useQueryClient();
+
+  const [userInput, setUserInput] = useState("");
+  const [optimisticLogs, setOptimisticLogs] = useState<OptimisticLog[]>([]);
+
+  const { data: bounty, isLoading: bountyLoading, error: bountyError } = useBountyDetails(bountyActionId);
+  const { data: initialLogs, isLoading: logsLoading, error: logsError } = useAuditLogs(bountyActionId, false);
+  const addFeedback = useAddUserFeedback();
+  const { logs: streamLogs, isConnected, error: streamError } = useBountyStream(bountyActionId);
   
-  const { data: bounty, isLoading: bountyLoading } = useBountyDetails(bountyActionId);
-  const { data: auditLogs, isLoading: logsLoading } = useAuditLogs(bountyActionId, false);
-  const interruptBounty = useInterruptBounty();
-
-  const [message, setMessage] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
+  // Debug logging
   useEffect(() => {
-    scrollToBottom();
-  }, [auditLogs]);
+    console.log("=== AUDIT LOGS DEBUG ===");
+    console.log("Bounty ID:", bountyActionId);
+    console.log("Initial logs:", initialLogs);
+    console.log("Initial logs length:", initialLogs?.length);
+    console.log("Logs loading:", logsLoading);
+    console.log("Logs error:", logsError);
+    
+    if (logsError) {
+      console.error("Logs error details:", logsError);
+    }
+    
+    console.log("Stream logs:", streamLogs);
+    console.log("Stream logs length:", streamLogs.length);
+    console.log("Optimistic logs:", optimisticLogs);
+    console.log("Optimistic logs length:", optimisticLogs.length);
+  }, [bountyActionId, initialLogs, logsLoading, logsError, streamLogs, optimisticLogs]);
+
+  // Merge initial logs with stream logs, avoiding duplicates
+  const mergedLogs: OptimisticLog[] = [];
+  const seenIds = new Set<number>();
+
+  // Add initial logs
+  if (initialLogs) {
+    initialLogs.forEach((log) => {
+      if (!seenIds.has(log.id)) {
+        mergedLogs.push({
+          id: log.id,
+          type: log.type,
+          content: log.content,
+          confidenceScore: log.confidenceScore,
+          isInternal: log.isInternal,
+          createdAt: log.createdAt,
+        });
+        seenIds.add(log.id);
+      }
+    });
+  }
+
+  console.log("After adding initial logs, mergedLogs length:", mergedLogs.length);
+
+  // Add stream logs (only new ones)
+  streamLogs.forEach((log) => {
+    if (!seenIds.has(log.id)) {
+      mergedLogs.push({
+        id: log.id,
+        type: log.type,
+        content: log.content,
+        confidenceScore: log.confidenceScore,
+        isInternal: log.isInternal,
+        createdAt: log.createdAt,
+      });
+      seenIds.add(log.id);
+    }
+  });
+
+  console.log("After adding stream logs, mergedLogs length:", mergedLogs.length);
+
+  // Add optimistic logs
+  optimisticLogs.forEach((log) => {
+    mergedLogs.push(log);
+  });
+
+  console.log("After adding optimistic logs, mergedLogs length:", mergedLogs.length);
+
+  // Sort by creation time
+  const allLogs = mergedLogs.sort((a, b) => 
+    new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
+
+  console.log("Final allLogs length:", allLogs.length);
+  console.log("Final allLogs:", allLogs);
+
+  const loading = bountyLoading || logsLoading;
+
+  // Debug logging
+  useEffect(() => {
+    console.log("Bounty ID from params:", bountyId, "Parsed:", bountyActionId);
+    console.log("Bounty data:", bounty);
+    console.log("Bounty error:", bountyError);
+  }, [bountyId, bountyActionId, bounty, bountyError]);
+
+  // Scroll to bottom when new logs arrive
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [allLogs]);
+
+  // Invalidate bounty details when SSE events indicate status changes
+  useEffect(() => {
+    if (streamLogs.length === 0) return;
+
+    const latestLog = streamLogs[streamLogs.length - 1];
+    
+    const statusChangeEvents = [
+      "BOUNTY_CREATED",
+      "BOUNTY_POSTED", 
+      "BOUNTY_EXPIRED",
+      "BOUNTY_CANCELLED",
+      "WINNER_SELECTED",
+      "PAYMENT_SENT"
+    ];
+
+    if (statusChangeEvents.includes(latestLog.type)) {
+      console.log("SSE event detected, invalidating bounty details:", latestLog.type);
+      queryClient.invalidateQueries({ queryKey: ["bounty", bountyActionId] });
+      queryClient.invalidateQueries({ queryKey: ["bounties"] });
+    }
+  }, [streamLogs, bountyActionId, queryClient]);
 
   const handleSendMessage = async () => {
-    if (!message.trim()) return;
+    if (!userInput.trim() || addFeedback.isPending) return;
+
+    const message = userInput.trim();
+    setUserInput("");
+
+    // Create optimistic log entry
+    const optimisticLog: OptimisticLog = {
+      id: Date.now(), // Temporary ID
+      type: "USER_FEEDBACK",
+      content: { feedback: message },
+      confidenceScore: null,
+      isInternal: false,
+      createdAt: new Date().toISOString(),
+      isOptimistic: true,
+      status: "sending",
+    };
+
+    setOptimisticLogs((prev) => [...prev, optimisticLog]);
 
     try {
-      await interruptBounty.mutateAsync({
+      await addFeedback.mutateAsync({
         bountyActionId,
-        instruction: message,
+        feedback: message,
       });
-      setMessage("");
-      toast.success("Message sent to AI");
-    } catch (error) {
-      toast.error("Failed to send message");
-      console.error(error);
+
+      // Remove optimistic log after successful send (SSE will provide the real one)
+      setOptimisticLogs((prev) => prev.filter((log) => log.id !== optimisticLog.id));
+    } catch (err) {
+      console.error("Failed to send feedback:", err);
+      
+      // Mark as failed
+      setOptimisticLogs((prev) =>
+        prev.map((log) =>
+          log.id === optimisticLog.id ? { ...log, status: "failed" as const } : log
+        )
+      );
     }
   };
 
-  if (bountyLoading) {
+  if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="w-8 h-8 animate-spin text-cyan-400" />
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        <Skeleton className="h-8 w-64" />
+        <div className="space-y-4">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Card key={i}>
+              <CardContent className="p-4">
+                <div className="flex items-start gap-3">
+                  <Skeleton className="h-6 w-6 rounded-full" />
+                  <div className="space-y-2 flex-1">
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-3 w-1/2" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
       </div>
     );
   }
 
   if (!bounty) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen p-4">
-        <p className="text-white text-lg mb-4">Bounty not found</p>
-        <Link to="/dashboard">
-          <Button>Back to Dashboard</Button>
-        </Link>
+      <div className="flex flex-1 flex-col gap-4 p-4 justify-center items-center">
+        <p className="text-muted-foreground">Bounty not found</p>
+        {bountyError && (
+          <p className="text-sm text-red-500">Error: {bountyError.message}</p>
+        )}
+        <p className="text-xs text-slate-500">Bounty ID: {bountyActionId}</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
-      {/* Header */}
-      <div className="p-4 border-b border-white/10 bg-black/50 backdrop-blur-sm sticky top-0 z-10">
-        <Link to="/dashboard" className="inline-flex items-center gap-2 text-slate-400 hover:text-white mb-3">
-          <ArrowLeft className="w-4 h-4" />
-          <span className="text-sm">Back to Dashboard</span>
-        </Link>
-        <div className="flex items-start justify-between">
-          <div className="flex-1">
-            <h1 className="text-xl font-serif font-light text-white mb-1">{bounty.title}</h1>
-            <div className="flex items-center gap-2">
-              <span className={`text-xs px-2 py-1 rounded-full ${getStatusColor(bounty.status)}`}>
-                {bounty.status}
-              </span>
-              <span className="text-xs text-slate-400">${bounty.reward}</span>
+    <>
+      <div className="flex flex-col h-screen overflow-hidden">
+        {/* Chat Area - Scrollable (includes header and messages) */}
+        {/* Bottom padding = input height (76px) + bottom nav height (64px) = 140px */}
+        <div ref={chatContainerRef} className="flex-1 overflow-y-auto" style={{ paddingBottom: '140px' }}>
+          {/* Header - Scrolls with content */}
+          <div className="flex items-center gap-4 p-4 border-b bg-background">
+            <div className="flex-1">
+              <h1 className="text-xl font-semibold">{bounty.title || "Untitled Bounty"}</h1>
+              <p className="text-sm text-muted-foreground">
+                {bounty.reward} {bounty.rewardAsset} • Deadline: {new Date(bounty.deadline).toLocaleDateString()}
+              </p>
             </div>
+            <Badge variant="outline" className="capitalize">
+              {bounty.status.toLowerCase().replace("_", " ")}
+            </Badge>
+            {isConnected ? (
+              <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
+                Live
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">
+                Connecting...
+              </Badge>
+            )}
           </div>
-          {bounty.poidhUrl && (
+
+          {/* Messages */}
+          <div className="p-4 space-y-4">
+            {allLogs.length === 0 ? (
+              <div className="flex items-center justify-center py-12">
+                <div className="text-center">
+                  <Brain className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <p className="text-muted-foreground">
+                    {isConnected ? "Waiting for agent to start..." : "Connecting..."}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              allLogs.map((log) => <AuditLogMessage key={log.id} log={log} />)
+            )}
+
+            {streamError && (
+              <div className="text-center text-sm text-yellow-600 dark:text-yellow-400">
+                {streamError}
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+        </div>
+
+        {/* Input Area - Fixed at Bottom, above BottomNav */}
+        {/* Height: 44px input + 16px padding top + 16px padding bottom = 76px */}
+        <div className="fixed bottom-16 left-0 right-0 border-t bg-background p-4 z-40">
+          <div className="flex items-end gap-3 max-w-md mx-auto">
+            <div className="flex-1">
+              <Input
+                value={userInput}
+                onChange={(e) => setUserInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !addFeedback.isPending) {
+                    e.preventDefault();
+                    handleSendMessage();
+                  }
+                }}
+                placeholder="Send a message to the agent..."
+                disabled={addFeedback.isPending}
+                className="min-h-[44px]"
+              />
+            </div>
+            <Button
+              onClick={handleSendMessage}
+              disabled={!userInput.trim() || addFeedback.isPending}
+              size="default"
+              className="h-[44px] px-4"
+            >
+              {addFeedback.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </Button>
+          </div>
+        </div>
+      </div>
+      <BottomNav />
+    </>
+  );
+}
+
+function AuditLogMessage({ log }: { log: OptimisticLog }) {
+  const isUser = log.type === "USER_FEEDBACK";
+
+  const getLogConfig = () => {
+    switch (log.type) {
+      case "BOUNTY_CREATED":
+        return {
+          icon: <FileText className="h-4 w-4" />,
+          label: "Bounty Created",
+          color: "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-400",
+          bubbleColor: "bg-blue-50 dark:bg-blue-950/50",
+        };
+      case "SKILL_ATTACHED":
+        return {
+          icon: <Zap className="h-4 w-4" />,
+          label: "Skill Attached",
+          color: "bg-purple-100 text-purple-600 dark:bg-purple-900/50 dark:text-purple-400",
+          bubbleColor: "bg-purple-50 dark:bg-purple-950/50",
+        };
+      case "BOUNTY_POSTED":
+        return {
+          icon: <Send className="h-4 w-4" />,
+          label: "Bounty Posted",
+          color: "bg-green-100 text-green-600 dark:bg-green-900/50 dark:text-green-400",
+          bubbleColor: "bg-green-50 dark:bg-green-950/50",
+        };
+      case "SUBMISSION_RECEIVED":
+        return {
+          icon: <FileText className="h-4 w-4" />,
+          label: "Submission Received",
+          color: "bg-cyan-100 text-cyan-600 dark:bg-cyan-900/50 dark:text-cyan-400",
+          bubbleColor: "bg-cyan-50 dark:bg-cyan-950/50",
+        };
+      case "AI_EVALUATION":
+        return {
+          icon: <Brain className="h-4 w-4" />,
+          label: "AI Evaluation",
+          color: "bg-indigo-100 text-indigo-600 dark:bg-indigo-900/50 dark:text-indigo-400",
+          bubbleColor: "bg-indigo-50 dark:bg-indigo-950/50",
+        };
+      case "WINNER_SELECTED":
+        return {
+          icon: <Award className="h-4 w-4" />,
+          label: "Winner Selected",
+          color: "bg-yellow-100 text-yellow-600 dark:bg-yellow-900/50 dark:text-yellow-400",
+          bubbleColor: "bg-yellow-50 dark:bg-yellow-950/50",
+        };
+      case "PAYMENT_SENT":
+        return {
+          icon: <DollarSign className="h-4 w-4" />,
+          label: "Payment Sent",
+          color: "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/50 dark:text-emerald-400",
+          bubbleColor: "bg-emerald-50 dark:bg-emerald-950/50",
+        };
+      case "USER_FEEDBACK":
+        return {
+          icon: <User className="h-4 w-4" />,
+          label: "You",
+          color: "bg-green-100 text-green-600 dark:bg-green-900/50 dark:text-green-400",
+          bubbleColor: "bg-green-50 dark:bg-green-950/50",
+        };
+      case "AI_THOUGHT":
+        return {
+          icon: <Brain className="h-4 w-4" />,
+          label: "Agent",
+          color: "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-400",
+          bubbleColor: "bg-blue-50 dark:bg-blue-950/50",
+        };
+      case "SKILL_UI_ATTACHMENT":
+        return {
+          icon: <Zap className="h-4 w-4" />,
+          label: "Skill UI",
+          color: "bg-violet-100 text-violet-600 dark:bg-violet-900/50 dark:text-violet-400",
+          bubbleColor: "bg-violet-50 dark:bg-violet-950/50",
+        };
+      case "BOUNTY_EXPIRED":
+        return {
+          icon: <Calendar className="h-4 w-4" />,
+          label: "Bounty Expired",
+          color: "bg-orange-100 text-orange-600 dark:bg-orange-900/50 dark:text-orange-400",
+          bubbleColor: "bg-orange-50 dark:bg-orange-950/50",
+        };
+      case "BOUNTY_CANCELLED":
+        return {
+          icon: <Ban className="h-4 w-4" />,
+          label: "Bounty Cancelled",
+          color: "bg-red-100 text-red-600 dark:bg-red-900/50 dark:text-red-400",
+          bubbleColor: "bg-red-50 dark:bg-red-950/50",
+        };
+      default:
+        return {
+          icon: <Clock className="h-4 w-4" />,
+          label: log.type.replace(/_/g, " "),
+          color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+          bubbleColor: "bg-gray-50 dark:bg-gray-900/50",
+        };
+    }
+  };
+
+  const config = getLogConfig();
+
+  const getMessage = () => {
+    const content = log.content as any;
+    
+    switch (log.type) {
+      case "AI_THOUGHT":
+        return content.thought || "Agent is thinking...";
+      case "USER_FEEDBACK":
+        return content.feedback || "User sent feedback";
+      case "BOUNTY_CREATED":
+        return content.message || `Created bounty: ${content.title || "Untitled"}`;
+      case "SKILL_ATTACHED":
+        return content.message || `Attached skill: ${content.skillName || content.providerId || "Unknown"}`;
+      case "BOUNTY_POSTED":
+        return content.message || "Bounty posted to poidh";
+      case "SUBMISSION_RECEIVED":
+        return content.message || `New submission from ${content.submitter || "unknown"}`;
+      case "AI_EVALUATION":
+        return content.message || content.evaluation || "Evaluation complete";
+      case "WINNER_SELECTED":
+        return content.message || `Winner: ${content.winner || "unknown"}`;
+      case "PAYMENT_SENT":
+        return content.message || `Payment sent: ${content.amount || ""} ${content.asset || ""}`;
+      case "BOUNTY_EXPIRED":
+        return content.message || "Bounty has expired";
+      case "BOUNTY_CANCELLED":
+        return content.message || "Bounty was cancelled";
+      case "SKILL_UI_ATTACHMENT":
+        return content.message || "Skill UI attached";
+      default:
+        return content.message || JSON.stringify(content);
+    }
+  };
+
+  return (
+    <div className={`flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
+      {/* Avatar */}
+      <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${config.color}`}>
+        {config.icon}
+      </div>
+
+      {/* Message Bubble */}
+      <div className={`flex-1 max-w-[80%] ${isUser ? "text-right" : ""}`}>
+        <div className={`inline-block rounded-lg px-4 py-3 ${config.bubbleColor} text-foreground`}>
+          {/* Header with Pill Badge */}
+          <div className={`flex items-center gap-2 mb-2 ${isUser ? "flex-row-reverse" : ""}`}>
+            <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${config.color}`}>
+              {config.icon}
+              <span>{config.label}</span>
+            </div>
+            
+            {log.confidenceScore && (
+              <Badge variant="secondary" className="text-xs">
+                {Math.round(log.confidenceScore * 100)}% confident
+              </Badge>
+            )}
+            
+            {log.isOptimistic && (
+              <Badge variant="secondary" className="text-xs">
+                {log.status === "failed" ? (
+                  <span className="flex items-center gap-1 text-red-600">
+                    <XCircle className="h-3 w-3" />
+                    Failed
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Sending
+                  </span>
+                )}
+              </Badge>
+            )}
+            
+            <span className="text-xs opacity-60">
+              {new Date(log.createdAt).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          </div>
+
+          {/* Content */}
+          <div className="text-sm leading-relaxed whitespace-pre-wrap">{getMessage()}</div>
+
+          {/* Additional Details for Specific Log Types */}
+          {renderLogDetails(log)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function renderLogDetails(log: OptimisticLog) {
+  const content = log.content as any;
+
+  switch (log.type) {
+    case "BOUNTY_POSTED":
+      if (content.poidhUrl) {
+        return (
+          <div className="mt-3 pt-3 border-t border-border/20">
             <a
-              href={bounty.poidhUrl}
+              href={content.poidhUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300"
+              className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
             >
-              View on poidh
-              <ExternalLink className="w-3 h-3" />
+              View on poidh →
             </a>
-          )}
-        </div>
-      </div>
-
-      {/* Chat Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {logsLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
           </div>
-        ) : auditLogs && auditLogs.length > 0 ? (
-          auditLogs.map((log) => (
-            <ChatMessage key={log.id} log={log} />
-          ))
-        ) : (
-          <div className="flex flex-col items-center justify-center py-12">
-            <Bot className="w-12 h-12 text-slate-600 mb-3" />
-            <p className="text-slate-400 text-sm">AI is thinking...</p>
-          </div>
-        )}
-        <div ref={messagesEndRef} />
-      </div>
+        );
+      }
+      break;
 
-      {/* Input */}
-      <div className="p-4 border-t border-white/10 bg-black/50 backdrop-blur-sm">
-        <div className="flex gap-2">
-          <Input
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleSendMessage();
-              }
-            }}
-            placeholder="Give instructions to the AI..."
-            className="bg-white/5 border-white/20 text-white placeholder:text-slate-500"
-            disabled={interruptBounty.isPending}
-          />
-          <Button
-            onClick={handleSendMessage}
-            disabled={interruptBounty.isPending || !message.trim()}
-            className="bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white border-0"
-          >
-            {interruptBounty.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
+    case "AI_EVALUATION":
+      if (content.score || content.reasoning) {
+        return (
+          <div className="mt-3 pt-3 border-t border-border/20 space-y-2">
+            {content.score && (
+              <div className="text-xs">
+                <span className="font-medium">Score:</span> {content.score}
+              </div>
             )}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ChatMessage({ log }: { log: { type: AuditLogType; content: Record<string, any>; createdAt: string } }) {
-  const isUserMessage = log.type === "USER_FEEDBACK";
-  
-  return (
-    <div className={`flex gap-3 ${isUserMessage ? "flex-row-reverse" : ""}`}>
-      <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${
-        isUserMessage 
-          ? "bg-gradient-to-br from-cyan-500 to-blue-500" 
-          : "bg-gradient-to-br from-purple-500 to-pink-500"
-      }`}>
-        {isUserMessage ? <User className="w-4 h-4 text-white" /> : <Bot className="w-4 h-4 text-white" />}
-      </div>
-      
-      <div className={`flex-1 ${isUserMessage ? "text-right" : ""}`}>
-        <div className={`inline-block max-w-[85%] rounded-2xl p-3 ${
-          isUserMessage
-            ? "bg-gradient-to-br from-cyan-600/20 to-blue-600/20 border border-cyan-500/30"
-            : "bg-white/5 border border-white/10"
-        }`}>
-          <div className="text-xs text-slate-400 mb-1">{getLogTypeLabel(log.type)}</div>
-          <div className="text-white text-sm whitespace-pre-wrap">
-            {formatLogContent(log.type, log.content)}
+            {content.reasoning && (
+              <div className="text-xs">
+                <span className="font-medium">Reasoning:</span> {content.reasoning}
+              </div>
+            )}
           </div>
-        </div>
-        <div className="text-xs text-slate-500 mt-1 px-2">
-          {new Date(log.createdAt).toLocaleTimeString()}
-        </div>
-      </div>
-    </div>
-  );
-}
+        );
+      }
+      break;
 
-function getLogTypeLabel(type: AuditLogType): string {
-  const labels: Record<AuditLogType, string> = {
-    BOUNTY_CREATED: "Bounty Created",
-    SKILL_ATTACHED: "Skill Attached",
-    BOUNTY_POSTED: "Posted to poidh",
-    SUBMISSION_RECEIVED: "New Submission",
-    AI_EVALUATION: "AI Evaluation",
-    WINNER_SELECTED: "Winner Selected",
-    PAYMENT_SENT: "Payment Sent",
-    USER_FEEDBACK: "You",
-    AI_THOUGHT: "AI Thinking",
-    BOUNTY_EXPIRED: "Bounty Expired",
-    BOUNTY_CANCELLED: "Bounty Cancelled",
-  };
-  return labels[type] || type;
-}
+    case "PAYMENT_SENT":
+      if (content.txHash) {
+        return (
+          <div className="mt-3 pt-3 border-t border-border/20">
+            <div className="text-xs">
+              <span className="font-medium">Transaction:</span>{" "}
+              <code className="text-xs bg-muted px-1 py-0.5 rounded">
+                {content.txHash.slice(0, 10)}...{content.txHash.slice(-8)}
+              </code>
+            </div>
+          </div>
+        );
+      }
+      break;
 
-function formatLogContent(type: AuditLogType, content: Record<string, any>): string {
-  if (type === "USER_FEEDBACK") {
-    return content.feedback || "";
-  }
-
-  if (type === "AI_THOUGHT") {
-    return content.thought || content.reasoning || JSON.stringify(content, null, 2);
-  }
-
-  if (type === "BOUNTY_CREATED") {
-    return `Created bounty: ${content.title || "Untitled"}\n${content.reasoning || ""}`;
-  }
-
-  if (type === "BOUNTY_POSTED") {
-    return `Posted to poidh!\nURL: ${content.poidh_url || "N/A"}`;
-  }
-
-  if (type === "WINNER_SELECTED") {
-    return `Selected winner!\nReasoning: ${content.reasoning || "N/A"}`;
-  }
-
-  // Default: pretty print JSON
-  return JSON.stringify(content, null, 2);
-}
-
-function getStatusColor(status: string) {
-  switch (status) {
-    case "DRAFTING":
-      return "bg-yellow-500/20 text-yellow-400";
-    case "POSTED":
-    case "MONITORING":
-      return "bg-blue-500/20 text-blue-400";
-    case "EVALUATING":
-      return "bg-purple-500/20 text-purple-400";
     case "WINNER_SELECTED":
-    case "PAID":
-      return "bg-green-500/20 text-green-400";
-    case "EXPIRED":
-    case "CANCELLED":
-      return "bg-red-500/20 text-red-400";
-    default:
-      return "bg-slate-500/20 text-slate-400";
+      if (content.winner || content.reason) {
+        return (
+          <div className="mt-3 pt-3 border-t border-border/20 space-y-2">
+            {content.winner && (
+              <div className="text-xs">
+                <span className="font-medium">Winner:</span> {content.winner}
+              </div>
+            )}
+            {content.reason && (
+              <div className="text-xs">
+                <span className="font-medium">Reason:</span> {content.reason}
+              </div>
+            )}
+          </div>
+        );
+      }
+      break;
+
+    case "SKILL_ATTACHED":
+      if (content.skillName || content.providerId) {
+        return (
+          <div className="mt-3 pt-3 border-t border-border/20">
+            <div className="text-xs">
+              <span className="font-medium">Skill:</span> {content.skillName || content.providerId}
+            </div>
+          </div>
+        );
+      }
+      break;
   }
+
+  return null;
 }
+
