@@ -38,40 +38,13 @@ const bountyController = {
       res.setHeader("X-Accel-Buffering", "no");
       res.write(`data: ${JSON.stringify({ type: "connected", bountyActionId })}\n\n`);
 
-      try {
-        const existingLogs = await bountyActionService.getAuditLogsForBounty(
-          bountyActionId,
-          false,
-        );
-
-        for (const log of existingLogs) {
-          const content =
-            typeof log.content === "string" ? JSON.parse(log.content) : log.content;
-
-          const sseData = {
-            type: "audit-log",
-            data: {
-              id: log.id,
-              type: log.type,
-              content,
-              confidenceScore: log.confidence_score,
-              isInternal: log.is_internal,
-              createdAt: log.created_at,
-            },
-          };
-          res.write(`data: ${JSON.stringify(sseData)}\n\n`);
-        }
-      } catch (error) {
-        console.error(
-          `[SSE] Error fetching existing logs for bounty ${bountyActionId}:`,
-          error,
-        );
-      }
-
+      // SSE is for real-time updates only
+      // Initial logs should be fetched via RPC getAuditLogs
       const unsubscribe = auditLogEmitter.onBountyAuditLog(
         bountyActionId,
         (auditLog: AuditLog) => {
-          if (auditLog.is_internal) {
+          // Skip internal logs (is_internal = 1 in SQLite)
+          if (auditLog.is_internal === 1 || auditLog.is_internal === true) {
             return;
           }
 

@@ -40,6 +40,6 @@ const rpcAdapter = createServerAdapter(externalRpcHandler);
 
 const router = Router();
 
-router.post("/api", rpcAdapter);
+router.post("/auth", rpcAdapter);
 
 export default router;

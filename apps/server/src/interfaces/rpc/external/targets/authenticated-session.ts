@@ -97,9 +97,9 @@ export class AuthenticatedSession extends RpcTarget {
       description: b.description,
       reward: b.reward,
       rewardAsset: b.reward_asset,
-      deadline: b.deadline.toISOString(),
+      deadline: b.deadline instanceof Date ? b.deadline.toISOString() : b.deadline,
       poidhUrl: b.poidh_url,
-      createdAt: b.created_at.toISOString(),
+      createdAt: b.created_at instanceof Date ? b.created_at.toISOString() : b.created_at,
     }));
   }
 
@@ -120,12 +120,35 @@ export class AuthenticatedSession extends RpcTarget {
     postedAt: string | null;
     completedAt: string | null;
   }> {
+    console.log("[RPC] getBountyDetails called with:", params);
+    
     const bounty = await bountyActionService.getBountyAction(params.bountyActionId);
+    console.log("[RPC] Found bounty:", bounty);
 
     // Verify ownership
     if (bounty.portfolio_id !== this.portfolioId) {
+      console.error(
+        `[RPC] Ownership mismatch: bounty.portfolio_id=${bounty.portfolio_id}, this.portfolioId=${this.portfolioId}`
+      );
       throw new Error("Unauthorized: Bounty does not belong to this portfolio");
     }
+
+    // Handle deadline - it might be a Date object or a string
+    const deadlineStr = bounty.deadline instanceof Date 
+      ? bounty.deadline.toISOString() 
+      : bounty.deadline;
+    
+    const createdAtStr = bounty.created_at instanceof Date
+      ? bounty.created_at.toISOString()
+      : bounty.created_at;
+    
+    const postedAtStr = bounty.posted_at 
+      ? (bounty.posted_at instanceof Date ? bounty.posted_at.toISOString() : bounty.posted_at)
+      : null;
+    
+    const completedAtStr = bounty.completed_at
+      ? (bounty.completed_at instanceof Date ? bounty.completed_at.toISOString() : bounty.completed_at)
+      : null;
 
     return {
       id: bounty.id,
@@ -136,13 +159,13 @@ export class AuthenticatedSession extends RpcTarget {
       requirements: bounty.requirements,
       reward: bounty.reward,
       rewardAsset: bounty.reward_asset,
-      deadline: bounty.deadline.toISOString(),
+      deadline: deadlineStr,
       poidhUrl: bounty.poidh_url,
       poidhBountyId: bounty.poidh_bounty_id,
       isPublicQueryable: bounty.is_public_queryable,
-      createdAt: bounty.created_at.toISOString(),
-      postedAt: bounty.posted_at?.toISOString() ?? null,
-      completedAt: bounty.completed_at?.toISOString() ?? null,
+      createdAt: createdAtStr,
+      postedAt: postedAtStr,
+      completedAt: completedAtStr,
     };
   }
 
@@ -162,8 +185,13 @@ export class AuthenticatedSession extends RpcTarget {
   async requestBountyCreation(params: {
     prompt: string;
   }): Promise<{ bountyActionId: number }> {
+    console.log("[RPC] requestBountyCreation called for portfolio:", this.portfolioId);
+    console.log("[RPC] Prompt:", params.prompt);
+    
     // Create bounty with user prompt
     const bountyActionId = await neuralAgent.createBounty(this.portfolioId, params.prompt);
+
+    console.log("[RPC] Bounty created with ID:", bountyActionId);
 
     if (bountyActionId <= 0) {
       throw new Error(
@@ -189,14 +217,23 @@ export class AuthenticatedSession extends RpcTarget {
       createdAt: string;
     }>
   > {
+    console.log(`[RPC getAuditLogs] bountyActionId: ${params.bountyActionId}, includeInternal: ${params.includeInternal}`);
+    
     const logs = await auditLogService.getAuditLogsForBounty(
       params.bountyActionId,
-      params.includeInternal,
+      params.includeInternal ?? false,
     );
+
+    console.log(`[RPC getAuditLogs] Retrieved ${logs.length} logs from service`);
 
     return logs.map((log) => {
       const content =
         typeof log.content === "string" ? JSON.parse(log.content) : log.content;
+
+      // created_at is already a string from SQLite, not a Date object
+      const createdAt = typeof log.created_at === 'string' 
+        ? log.created_at 
+        : log.created_at.toISOString();
 
       return {
         id: log.id,
@@ -204,7 +241,7 @@ export class AuthenticatedSession extends RpcTarget {
         content: content as Record<string, any>,
         confidenceScore: log.confidence_score,
         isInternal: log.is_internal,
-        createdAt: log.created_at.toISOString(),
+        createdAt,
       };
     });
   }
