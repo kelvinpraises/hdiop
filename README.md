@@ -86,4 +86,4 @@ Skills are MCP servers discovered via AGX manifests. Local dev loads from `apps/
 
 ## License
 
-MIT
+MIT 2026
