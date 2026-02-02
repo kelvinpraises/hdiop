@@ -4,10 +4,7 @@ import { sql } from "kysely";
 import { db } from "@/infrastructure/database/turso-connection";
 import { User } from "@/models/User";
 
-const privy = new PrivyClient(
-  process.env.PRIVY_APP_ID!,
-  process.env.PRIVY_SECRET!
-);
+const privy = new PrivyClient(process.env.PRIVY_APP_ID!, process.env.PRIVY_SECRET!);
 
 export const authService = {
   /**
@@ -28,7 +25,7 @@ export const authService = {
 
       // Extract Farcaster account
       const farcasterAccount = privyUser.linkedAccounts?.find(
-        (account: any) => account.type === "farcaster"
+        (account: any) => account.type === "farcaster",
       ) as any;
 
       if (!farcasterAccount) {
@@ -56,11 +53,7 @@ export const authService = {
   /**
    * Get or create user by Privy DID and Farcaster FID
    */
-  async getOrCreateUser(
-    privyDid: string,
-    fid: number,
-    username: string
-  ): Promise<User> {
+  async getOrCreateUser(privyDid: string, fid: number, username: string): Promise<User> {
     // Check if user exists by Privy DID
     const existingUser = await db
       .selectFrom("users")
@@ -161,8 +154,8 @@ export const authService = {
         user_id: userId,
         wallet_address: wallet.address,
         privy_wallet_id: wallet.id,
-        policy_json: JSON.stringify(defaultPolicy) as any,
-        wallet_balances: JSON.stringify({}) as any,
+        policy_json: defaultPolicy,
+        wallet_balances: {},
       })
       .returning(["id", "wallet_address", "privy_wallet_id"])
       .executeTakeFirst();
@@ -212,10 +205,7 @@ export const authService = {
    */
   async deleteUser(userId: number): Promise<void> {
     // Delete user's portfolio (cascades to bounty_actions, audit_logs, notifications)
-    await db
-      .deleteFrom("bounty_portfolios")
-      .where("user_id", "=", userId)
-      .execute();
+    await db.deleteFrom("bounty_portfolios").where("user_id", "=", userId).execute();
 
     // Delete user
     await db.deleteFrom("users").where("id", "=", userId).execute();
