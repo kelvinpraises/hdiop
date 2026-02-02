@@ -200,7 +200,7 @@ export interface SkillDetails {
 export async function authenticateRpcSession(
   accessToken: string
 ): Promise<RpcStub<AuthenticatedSession>> {
-  const batch = newHttpBatchRpcSession<AuthTarget>(`${API_URL}/rpc/external`);
+  const batch = newHttpBatchRpcSession<AuthTarget>(`${API_URL}/rpc/external/auth`);
   const session = await batch.authenticate({ accessToken });
   return session;
 }

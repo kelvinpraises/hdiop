@@ -54,8 +54,10 @@ export function useBountyStream(bountyActionId: number | null): UseBountyStreamR
           try {
             const message = JSON.parse(event.data);
 
+            // Only handle real-time audit logs, not initial batch
             if (message.type === "audit-log") {
               setLogs((prev) => {
+                // Deduplicate by ID
                 if (prev.some((log) => log.id === message.data.id)) {
                   return prev;
                 }
