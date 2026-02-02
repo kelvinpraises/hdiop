@@ -2,6 +2,8 @@
 
 # HDIOP
 
+*(working title)*
+
 </center>
 
 Multi-tenant bounty server where you define three-phase policies (creation, evaluation, decision) and AI executes flawlessly. Hot-swappable MCP skills in workerd containers. Capability-based RPC. Real-time SSE streaming. You control strategy. AI handles execution.
