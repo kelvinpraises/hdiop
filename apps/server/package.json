@@ -6,9 +6,11 @@
   "author": "kelvinpraises",
   "main": "src/server.ts",
   "scripts": {
-    "dev": "tsx src/server.ts --watch",
+    "dev": "tsx watch src/server.ts",
     "build": "npx tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "migrate:up": "tsx src/infrastructure/database/migrations/index.ts up",
+    "migrate:down": "tsx src/infrastructure/database/migrations/index.ts down"
   },
   "engines": {
     "node": ">=20.9.0"
