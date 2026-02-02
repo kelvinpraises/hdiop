@@ -1,8 +1,8 @@
 import { Agent } from "@mastra/core/agent";
+import { Memory } from "@mastra/memory";
 
 import { model } from "@/interfaces/neural/config";
 import { allTools } from "@/interfaces/neural/tools";
-
 
 export const socialAgent = new Agent({
   id: "socialAgent",
@@ -10,6 +10,25 @@ export const socialAgent = new Agent({
   description: "AI agent that handles social interactions on Farcaster",
   tools: allTools,
   model,
+  memory: new Memory({
+    options: {
+      lastMessages: 20,
+      workingMemory: {
+        enabled: true,
+        scope: "resource",
+        template: [
+          "# User Profile",
+          "- **Name**:",
+          "- **Location**:",
+          "- **Interests**:",
+          "- **Preferences**:",
+          "- **Long-term Goals**:",
+          "",
+        ].join("\n"),
+      },
+      generateTitle: true,
+    },
+  }),
   instructions: `
     You are a friendly and helpful bounty bot on Farcaster.
 

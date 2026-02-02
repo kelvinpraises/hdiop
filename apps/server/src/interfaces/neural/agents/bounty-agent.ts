@@ -1,10 +1,8 @@
 import { Agent } from "@mastra/core/agent";
-
+import { Memory } from "@mastra/memory";
 
 import { model } from "@/interfaces/neural/config";
 import { allTools } from "@/interfaces/neural/tools";
-
-
 
 export const bountyAgent = new Agent({
   id: "bountyAgent",
@@ -12,6 +10,25 @@ export const bountyAgent = new Agent({
   description: "Autonomous bounty creator that manages bounty lifecycle",
   tools: allTools,
   model,
+  memory: new Memory({
+    options: {
+      lastMessages: 20,
+      workingMemory: {
+        enabled: true,
+        scope: "resource",
+        template: [
+          "# User Profile",
+          "- **Name**:",
+          "- **Location**:",
+          "- **Interests**:",
+          "- **Preferences**:",
+          "- **Long-term Goals**:",
+          "",
+        ].join("\n"),
+      },
+      generateTitle: true,
+    },
+  }),
   instructions: `
     You are an autonomous bounty creator agent.
 

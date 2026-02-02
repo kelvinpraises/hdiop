@@ -8,7 +8,7 @@ import * as socialTools from "@/interfaces/neural/tools/social";
 export const allTools = {
   ...creationTools,
   ...decisionTools,
-  ...executionTools,
+  // ...executionTools,
   ...journalTools,
   ...monitoringTools,
   ...socialTools,

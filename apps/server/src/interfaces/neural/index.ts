@@ -3,7 +3,6 @@ import { RequestContext } from "@mastra/core/request-context";
 import { LibSQLStore } from "@mastra/libsql";
 import { PinoLogger } from "@mastra/loggers";
 import { MCPClient } from "@mastra/mcp";
-import { Memory } from "@mastra/memory";
 
 import { bountyAgent } from "@/interfaces/neural/agents/bounty-agent";
 import { socialAgent } from "@/interfaces/neural/agents/social-agent";
@@ -25,32 +24,11 @@ const runningBountyActions = new Map<number, AbortController>();
 
 export const mastra = new Mastra({
   agents: { bountyAgent, socialAgent },
-  memory: {
-    conversation: new Memory({
-      storage: new LibSQLStore({
-        id: "bounty-memory",
-        url: process.env.TURSO_AI_MEMORY_DB_URL || "file:mastra.db",
-        authToken: process.env.TURSO_AI_MEMORY_DB_TOKEN,
-      }),
-      options: {
-        lastMessages: 20,
-        workingMemory: {
-          enabled: true,
-          scope: "resource",
-          template: [
-            "# User Profile",
-            "- **Name**:",
-            "- **Location**:",
-            "- **Interests**:",
-            "- **Preferences**:",
-            "- **Long-term Goals**:",
-            "",
-          ].join("\n"),
-        },
-        generateTitle: true,
-      },
-    }),
-  },
+  storage: new LibSQLStore({
+    id: "bounty-memory",
+    url: process.env.TURSO_AI_MEMORY_DB_URL || "file:mastra.db",
+    authToken: process.env.TURSO_AI_MEMORY_DB_TOKEN,
+  }),
   logger: new PinoLogger({
     name: "poidhly-bot",
     level: "info",
@@ -88,7 +66,10 @@ export const neuralAgent = {
         { url: new URL(`http://localhost:${skillPorts[index].port}/mcp`) },
       ]),
     );
-    const skillsMCP = new MCPClient({ servers: mcpServers });
+    const skillsMCP = new MCPClient({
+      id: `bounty-create-${bountyActionId}-${Date.now()}`,
+      servers: mcpServers,
+    });
 
     const requestContext = new RequestContext();
     requestContext.set("bountyActionId", bountyActionId);
@@ -106,30 +87,28 @@ export const neuralAgent = {
       skillIds,
     });
 
+    await auditLogService.createAuditLog({
+      portfolioId,
+      bountyActionId,
+      type: "USER_FEEDBACK",
+      content: { feedback: userPrompt ?? "Create a new bounty based on portfolio policy." },
+      isInternal: false,
+    });
+
     try {
       const agent = mastra.getAgent("bountyAgent");
-      const memory = mastra.getMemory("conversation");
-
-      await memory.saveMessages({
-        messages: [
-          {
-            id: "",
-            role: "system",
-            createdAt: new Date(),
-            threadId: "thread-1",
-            resourceId: "resource-1",
-            type: "v2",
-            content: {
-              format: 2,
-              content: systemPrompt,
-              parts: [],
-            },
-          },
-        ],
-      });
 
       await agent.generate(
-        [{ role: "user", content: "Create a new bounty based on portfolio policy." }],
+        [
+          {
+            role: "system",
+            content: systemPrompt,
+          },
+          {
+            role: "user",
+            content: userPrompt ?? "Create a new bounty based on portfolio policy.",
+          },
+        ],
         {
           toolsets: await skillsMCP.listToolsets(),
           requestContext,
@@ -170,7 +149,10 @@ export const neuralAgent = {
         { url: new URL(`http://localhost:${skillPorts[index].port}/mcp`) },
       ]),
     );
-    const skillsMCP = new MCPClient({ servers: mcpServers });
+    const skillsMCP = new MCPClient({
+      id: `bounty-eval-${bountyActionId}-${Date.now()}`,
+      servers: mcpServers,
+    });
 
     const requestContext = new RequestContext();
     requestContext.set("bountyActionId", bountyActionId);
@@ -309,7 +291,10 @@ export const neuralAgent = {
         { url: new URL(`http://localhost:${skillPorts[index].port}/mcp`) },
       ]),
     );
-    const skillsMCP = new MCPClient({ servers: mcpServers });
+    const skillsMCP = new MCPClient({
+      id: `bounty-feedback-${bountyActionId}-${Date.now()}`,
+      servers: mcpServers,
+    });
 
     const requestContext = new RequestContext();
     requestContext.set("bountyActionId", bountyActionId);
@@ -326,7 +311,10 @@ export const neuralAgent = {
       requirements: bounty.requirements,
       reward: bounty.reward.toString(),
       rewardAsset: bounty.reward_asset,
-      deadline: bounty.deadline?.toISOString() || null,
+      deadline:
+        typeof bounty.deadline === "string"
+          ? bounty.deadline
+          : bounty.deadline?.toISOString() || null,
       userMessage: feedback,
     });
 
@@ -402,7 +390,10 @@ export const neuralAgent = {
         { url: new URL(`http://localhost:${skillPorts[index].port}/mcp`) },
       ]),
     );
-    const skillsMCP = new MCPClient({ servers: mcpServers });
+    const skillsMCP = new MCPClient({
+      id: `bounty-resume-${bountyActionId}-${Date.now()}`,
+      servers: mcpServers,
+    });
 
     const requestContext = new RequestContext();
     requestContext.set("bountyActionId", bountyActionId);
@@ -414,7 +405,10 @@ export const neuralAgent = {
       contextToRemember,
       status: bounty.status,
       title: bounty.title,
-      deadline: bounty.deadline?.toISOString() || null,
+      deadline:
+        typeof bounty.deadline === "string"
+          ? bounty.deadline
+          : bounty.deadline?.toISOString() || null,
     });
 
     const agent = mastra.getAgent("bountyAgent");
