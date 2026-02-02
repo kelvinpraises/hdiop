@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/card";
 import { Button } from "@/components/button";
 import { Input } from "@/components/input";
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/studio")({
 
 function AIStudioPage() {
   const navigate = useNavigate();
-  const { data: portfolio, isLoading: portfolioLoading } = usePortfolio();
+  const { data: portfolio, isLoading: portfolioLoading, error: portfolioError } = usePortfolio();
   const { data: skills, isLoading: skillsLoading } = useSkills();
   const updatePolicy = useUpdatePolicy();
   const requestBounty = useRequestBounty();
@@ -27,11 +27,11 @@ function AIStudioPage() {
   const [policy, setPolicy] = useState(portfolio?.policy);
 
   // Update local policy when portfolio loads
-  useState(() => {
+  useEffect(() => {
     if (portfolio?.policy) {
       setPolicy(portfolio.policy);
     }
-  });
+  }, [portfolio]);
 
   const handleSavePolicy = async () => {
     if (!policy) return;
